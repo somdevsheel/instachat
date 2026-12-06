@@ -1190,6 +1190,20 @@ button {
   color: var(--text-secondary);
 }
 
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
 .follow-button {
   background: var(--accent);
   color: #fff;
@@ -1552,6 +1566,13 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.chat-older-loading {
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+  padding: 8px 0;
 }
 
 .message-row {

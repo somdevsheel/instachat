@@ -1,5 +1,7 @@
 import * as SocketIO from 'socket.io-client';
 import Storage from '../utils/storage';
+import { refreshAccessToken } from './api';
+import { DEFAULT_SOCKET_URL, showNotificationToast } from '../platform';
 import store from '../redux/store';
 import {
   addNotification
@@ -9,10 +11,9 @@ import {
   incrementUnreadCount,
 } from '../redux/slices/chatSlice';
 
-let SOCKET_URL = 'http://localhost:5000';
+let SOCKET_URL = DEFAULT_SOCKET_URL;
 
-// Same pattern as configureApiBaseUrl — each consuming app sets its own
-// backend URL at startup instead of this package hardcoding one.
+// Same pattern as configureApiBaseUrl: apps may override it at startup.
 export const configureSocketUrl = (url) => {
   SOCKET_URL = url;
 };
@@ -38,7 +39,11 @@ export const initSocket = () => {
     }
 
     const s = SocketIO.io(SOCKET_URL, {
-      auth: { token },
+      // A function, so every (re)connect sends the current access token
+      // (it changes every ~15 minutes), not the one from first connect.
+      auth: (cb) => {
+        Storage.getToken().then((current) => cb({ token: current }));
+      },
       // WebSocket only: with several server processes, long-polling
       // requests would land on different processes and break the
       // session (that would need sticky load balancing).
@@ -67,7 +72,19 @@ export const initSocket = () => {
       console.log('❌ Socket Disconnected:', reason);
     });
 
+    // The server refuses an expired access token in the handshake and
+    // Socket.IO doesn't retry those on its own: refresh, then reconnect.
+    let refreshAttempts = 0;
+    s.on('connect', () => {
+      refreshAttempts = 0;
+    });
     s.on('connect_error', (err) => {
+      if (err?.data?.code === 'TOKEN_EXPIRED' && refreshAttempts < 2) {
+        refreshAttempts += 1;
+        refreshAccessToken().then((fresh) => {
+          if (fresh) s.connect();
+        });
+      }
       console.error('❌ Socket Connection Error:', err.message);
     });
 
@@ -87,11 +104,8 @@ export const initSocket = () => {
     s.on('notification:new', (notification) => {
       console.log('🔔 New notification received:', notification);
 
-      // Toast/UI feedback is intentionally not handled here — this package
-      // is shared across platforms with different toast implementations.
-      // Consuming apps should render a toast by observing the notifications
-      // slice (e.g. a top-level listener component watching for new items).
       store.dispatch(addNotification(notification));
+      showNotificationToast(notification);
     });
 
     // ✅ NEW: Listen for unread count updates

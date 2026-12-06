@@ -9,7 +9,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
-import api from '../services/api';
+import api from '@instachat/shared/src/services/api';
 import { getOrCreateKeyPair, getIdentityPublicKey } from './crypto/keyGeneration';
 
 const DEVICE_ID_KEY = 'device_id';

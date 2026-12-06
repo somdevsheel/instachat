@@ -3,9 +3,13 @@ import api from '../services/api';
 /* ======================================================
    FEED
 ====================================================== */
-export const getFeed = async () => {
+export const getFeed = async ({ filter, before, limit } = {}) => {
   try {
-    const res = await api.get('/feed');
+    const params = {};
+    if (filter && filter !== 'for_you') params.filter = filter;
+    if (before) params.before = before;
+    if (limit) params.limit = limit;
+    const res = await api.get('/feed', { params });
     if (!res?.data?.success) {
       throw new Error('Failed to fetch feed');
     }

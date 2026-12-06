@@ -5,10 +5,32 @@ const Reel = require('../models/Reel');
 const graph = require('./graph.service');
 const access = require('./access.service');
 const str = require('../utils/str');
+const { encodeCursor, decodeCursor, olderThan } = require('../utils/cursor');
+
+// `likes` (every liker's id) and the legacy embedded `comments` array
+// are never sent to clients: they leak who liked what and grow without
+// bound. Clients get `likesCount` / `commentsCount` + a per-viewer `isLiked`.
+const HIDDEN_FIELDS = '-likes -comments';
 
 const REPOST_POPULATE = {
   path: 'repostOf',
+  select: HIDDEN_FIELDS,
   populate: { path: 'user', select: 'username name profilePicture' },
+};
+
+/**
+ * Ids (as strings) among `ids` that `userId` has liked. One indexed
+ * lookup by _id instead of shipping every likes array to Node.
+ */
+const likedIdSet = async (Model, ids, userId) => {
+  if (!userId || !ids.length) return new Set();
+  const liked = await Model.find({ _id: { $in: ids }, likes: userId }).distinct('_id');
+  return new Set(liked.map(String));
+};
+
+const withLikeFlags = async (posts, currentUserId) => {
+  const liked = await likedIdSet(Post, posts.map((p) => p._id), currentUserId);
+  return posts.map((post) => ({ ...post, isLiked: liked.has(post._id.toString()) }));
 };
 
 /**
@@ -23,17 +45,18 @@ const createPost = async (postBody) => {
 /**
  * ======================================================
  * QUERY FEED POSTS
- * Adds `isLiked` if currentUserId is provided
+ * Returns { posts, nextCursor, hasMore }.
+ * Pass `before` (a nextCursor) to page; `page` is the legacy
+ * offset form, kept for app builds that predate cursors.
  * ======================================================
  */
-const queryPosts = async (
+const queryPosts = async ({
   limit = 10,
   page = 1,
+  before = null,
   currentUserId = null,
-  filter = 'for_you'
-) => {
-  const skip = (page - 1) * limit;
-
+  filter = 'for_you',
+} = {}) => {
   const me = currentUserId
     ? await User.findById(currentUserId).select('savedPosts')
     : null;
@@ -52,30 +75,33 @@ const queryPosts = async (
   const excluded = currentUserId ? await access.getFeedExcludedAuthorIds(currentUserId) : [];
   if (excluded.length) query.user = { ...(query.user || {}), $nin: excluded };
 
-  const posts = access.redactHiddenReposts(
-    await Post.find(query)
-      .populate('user', 'username name profilePicture')
-      .populate(REPOST_POPULATE)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
-    hidden
-  );
+  const cursor = decodeCursor(before);
+  if (cursor) Object.assign(query, olderThan(cursor));
 
-  if (!currentUserId) return posts;
+  // One extra row tells us whether another page exists.
+  let q = Post.find(query)
+    .select(HIDDEN_FIELDS)
+    .populate('user', 'username name profilePicture')
+    .populate(REPOST_POPULATE)
+    .sort({ createdAt: -1, _id: -1 });
+  if (!cursor) q = q.skip((page - 1) * limit);
+  const rows = await q.limit(limit + 1).lean();
 
-  const savedSet = new Set((me?.savedPosts || []).map((id) => id.toString()));
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? encodeCursor(pageRows[pageRows.length - 1]) : null;
 
-  return posts.map((post) => ({
-    ...post,
-    isLiked: Array.isArray(post.likes)
-      ? post.likes.some(
-          (id) => id.toString() === currentUserId.toString()
-        )
-      : false,
-    isSaved: savedSet.has(post._id.toString()),
-  }));
+  let posts = access.redactHiddenReposts(pageRows, hidden);
+
+  if (currentUserId) {
+    const savedSet = new Set((me?.savedPosts || []).map((id) => id.toString()));
+    posts = (await withLikeFlags(posts, currentUserId)).map((post) => ({
+      ...post,
+      isSaved: savedSet.has(post._id.toString()),
+    }));
+  }
+
+  return { posts, nextCursor, hasMore };
 };
 
 /**
@@ -85,24 +111,21 @@ const queryPosts = async (
  */
 const getPostById = async (postId, currentUserId = null) => {
   const post = await Post.findById(postId)
+    .select(HIDDEN_FIELDS)
     .populate('user', 'username name profilePicture')
     .populate(REPOST_POPULATE)
     .lean();
 
   if (!post) return null;
 
-  const [visible] = currentUserId
-    ? access.redactHiddenReposts([post], await access.getHiddenAuthorIds(currentUserId))
-    : [post];
+  if (!currentUserId) return { ...post, isLiked: false };
 
-  return {
-    ...visible,
-    isLiked: currentUserId
-      ? post.likes?.some(
-          (id) => id.toString() === currentUserId.toString()
-        )
-      : false,
-  };
+  const [visible] = access.redactHiddenReposts(
+    [post],
+    await access.getHiddenAuthorIds(currentUserId)
+  );
+  const [flagged] = await withLikeFlags([visible], currentUserId);
+  return flagged;
 };
 
 /**
@@ -127,33 +150,35 @@ const deletePostById = async (postId) => {
  * ======================================================
  */
 const toggleLike = async (postId, userId) => {
-  const post = await Post.findById(postId);
-  if (!post) {
-    throw new Error('Post not found');
+  // Each branch is a single atomic update whose filter only matches in
+  // the right state, so concurrent likes can't lose writes or
+  // double-count (the old read-modify-save could do both).
+  const opts = { new: true, projection: { likesCount: 1 } };
+
+  const unliked = await Post.findOneAndUpdate(
+    { _id: postId, likes: userId },
+    { $pull: { likes: userId }, $inc: { likesCount: -1 } },
+    opts
+  ).lean();
+  if (unliked) {
+    return { postId, userId, liked: false, likesCount: Math.max(0, unliked.likesCount) };
   }
 
-  const alreadyLiked = post.likes.some(
-    (id) => id.toString() === userId.toString()
-  );
-
-  if (alreadyLiked) {
-    post.likes = post.likes.filter(
-      (id) => id.toString() !== userId.toString()
-    );
-    post.likesCount = Math.max(0, post.likesCount - 1);
-  } else {
-    post.likes.push(userId);
-    post.likesCount += 1;
+  const liked = await Post.findOneAndUpdate(
+    { _id: postId, likes: { $ne: userId } },
+    { $push: { likes: userId }, $inc: { likesCount: 1 } },
+    opts
+  ).lean();
+  if (liked) {
+    return { postId, userId, liked: true, likesCount: liked.likesCount };
   }
 
-  await post.save();
-
-  return {
-    postId,
-    userId,
-    liked: !alreadyLiked,
-    likesCount: post.likesCount,
-  };
+  // Neither matched: the post is gone, or a concurrent request from this
+  // user flipped the state between the two updates. Report what's stored.
+  const current = await Post.findById(postId).select('likesCount').lean();
+  if (!current) throw new Error('Post not found');
+  const isLiked = (await likedIdSet(Post, [postId], userId)).size > 0;
+  return { postId, userId, liked: isLiked, likesCount: Math.max(0, current.likesCount) };
 };
 
 /**
@@ -199,6 +224,7 @@ const repostContent = async (contentId, contentType, userId, caption = '') => {
  */
 const getUserPosts = async (userId, currentUserId = null) => {
   let posts = await Post.find({ user: userId })
+    .select(HIDDEN_FIELDS)
     .populate('user', 'username name profilePicture')
     .populate(REPOST_POPULATE)
     .sort({ createdAt: -1 })
@@ -208,12 +234,7 @@ const getUserPosts = async (userId, currentUserId = null) => {
 
   posts = access.redactHiddenReposts(posts, await access.getHiddenAuthorIds(currentUserId));
 
-  return posts.map((post) => ({
-    ...post,
-    isLiked: post.likes?.some(
-      (id) => id.toString() === currentUserId.toString()
-    ),
-  }));
+  return withLikeFlags(posts, currentUserId);
 };
 
 /**
@@ -278,11 +299,11 @@ const getComments = async (postId, currentUserId = null) => {
   ]);
   const countMap = new Map(replyCounts.map((r) => [r._id.toString(), r.count]));
 
-  return comments.map((c) => ({
+  return comments.map(({ likes, ...c }) => ({
     ...c,
     repliesCount: countMap.get(c._id.toString()) || 0,
     isLiked: currentUserId
-      ? (c.likes || []).some((id) => id.toString() === currentUserId.toString())
+      ? (likes || []).some((id) => id.toString() === currentUserId.toString())
       : false,
   }));
 };
@@ -299,10 +320,10 @@ const getCommentReplies = async (commentId, currentUserId = null) => {
     .populate('mentions', 'username')
     .lean();
 
-  return replies.map((r) => ({
+  return replies.map(({ likes, ...r }) => ({
     ...r,
     isLiked: currentUserId
-      ? (r.likes || []).some((id) => id.toString() === currentUserId.toString())
+      ? (likes || []).some((id) => id.toString() === currentUserId.toString())
       : false,
   }));
 };
@@ -348,6 +369,9 @@ const getTrendingHashtags = async (limit = 5, sinceDays = 30) => {
 };
 
 module.exports = {
+  HIDDEN_FIELDS,
+  REPOST_POPULATE,
+  withLikeFlags,
   createPost,
   queryPosts,
   getPostById,

@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const User = require('../models/user.model');
+const { getAuthUser } = require('../services/authCache.service');
 const { isRevoked } = require('./authTokens');
 
 /**
@@ -13,11 +13,17 @@ const { isRevoked } = require('./authTokens');
  * - token was issued after the last password change
  * - account is not banned or actively suspended
  *
- * Throws an Error with `statusCode` on failure, returns the user.
+ * Throws an Error with `statusCode` on failure, returns the user: a
+ * User document holding only authCache.SNAPSHOT_FIELDS (served from
+ * Redis when possible, so most requests skip MongoDB entirely).
  */
-const authError = (message, statusCode = 401) => {
+const authError = (message, statusCode = 401, code = 'SESSION_INVALID') => {
   const err = new Error(message);
   err.statusCode = statusCode;
+  // SESSION_INVALID: the client must log in again.
+  // TOKEN_EXPIRED: an access token from a refresh session ran out; the
+  // client should call POST /auth/refresh and retry.
+  err.code = code;
   return err;
 };
 
@@ -33,11 +39,16 @@ const verifyAuthToken = async (rawToken) => {
   let decoded;
   try {
     decoded = jwt.verify(token, process.env.JWT_SECRET);
-  } catch {
+  } catch (err) {
+    // Only short-lived access tokens (with a session id) are refreshable;
+    // an expired legacy token means logging in again, as before.
+    if (err.name === 'TokenExpiredError' && jwt.decode(token)?.sid) {
+      throw authError('Access token expired', 401, 'TOKEN_EXPIRED');
+    }
     throw authError('Invalid or expired token');
   }
 
-  const user = await User.findById(decoded.id).select('-password');
+  const user = await getAuthUser(decoded.id);
   if (!user) {
     throw authError('User no longer exists');
   }

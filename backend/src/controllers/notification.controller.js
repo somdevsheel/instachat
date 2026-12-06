@@ -1,4 +1,5 @@
 const notificationService = require('../services/notification.service');
+const getPagination = require('../utils/pagination');
 const catchAsync = require('../utils/catchAsync');
 const logger = require('../utils/logger');
 
@@ -6,14 +7,13 @@ const logger = require('../utils/logger');
  * Get user notifications
  */
 exports.getNotifications = catchAsync(async (req, res) => {
-  logger.debug('📢 getNotifications called'); // ✅ Debug log
   const userId = req.user.id;
-  const { page = 1, limit = 20 } = req.query;
+  const { page, limit } = getPagination(req.query, { defaultLimit: 20, maxLimit: 50 });
 
   const notifications = await notificationService.getUserNotifications(
     userId,
-    parseInt(page),
-    parseInt(limit)
+    page,
+    limit
   );
 
   res.status(200).json({

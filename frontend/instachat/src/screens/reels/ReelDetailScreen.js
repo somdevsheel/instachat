@@ -19,8 +19,9 @@ import { Video, ResizeMode } from 'expo-av';
 import { Ionicons } from '@expo/vector-icons';
 import { useSelector, useDispatch } from 'react-redux';
 
-import api from '../../services/api';
+import api from '@instachat/shared/src/services/api';
 import { ROUTES } from '../../navigation/routes.constants';
+import { avatarSource } from '../../utils/avatar';
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -282,9 +283,7 @@ const ReelDetailScreen = ({ route, navigation }) => {
       <View style={[styles.bottomOverlay, { bottom: 30 + insets.bottom }]}>
         <TouchableOpacity style={styles.userRow} onPress={openProfile}>
           <Image
-            source={{
-              uri: reel.user?.profilePicture || 'https://via.placeholder.com/150',
-            }}
+            source={avatarSource(reel.user?.profilePicture)}
             style={styles.avatar}
           />
           <Text style={styles.username}>{reel.user?.username || 'user'}</Text>

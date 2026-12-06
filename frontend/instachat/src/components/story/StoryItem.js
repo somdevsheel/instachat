@@ -9,12 +9,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import colors, { gradients } from '../../theme/colors';
+import { avatarSource } from '../../utils/avatar';
 
 const RING_SIZE = 66;
 const INNER_SIZE = 61;
 const IMAGE_SIZE = 57;
-const PLACEHOLDER =
-  'https://via.placeholder.com/100';
 
 const TRANSPARENT = ['transparent', 'transparent'];
 
@@ -34,8 +33,7 @@ const StoryItem = ({ item, onPress }) => {
     stories = [],
   } = item;
 
-  const avatarUri =
-    user.profilePicture || PLACEHOLDER;
+  const avatar = avatarSource(user.profilePicture);
 
   /* =========================
      SEEN LOGIC (CRITICAL)
@@ -63,7 +61,7 @@ const StoryItem = ({ item, onPress }) => {
       >
         <View style={styles.ringInner}>
           <Image
-            source={{ uri: avatarUri }}
+            source={avatar}
             style={styles.avatar}
           />
         </View>

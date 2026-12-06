@@ -25,14 +25,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { fetchFeed } from '../../redux/slices/feedSlice';
+import { fetchFeed, fetchMoreFeed } from '@instachat/shared/src/redux/slices/feedSlice';
 import {
   fetchStories,
   setViewedStories,
-} from '../../redux/slices/storySlice';
-import { fetchReels } from '../../redux/slices/reelSlice';
-import { setUnreadCount } from '../../redux/slices/notificationSlice';
-import { getUnreadCount } from '../../api/Notification.api';
+} from '@instachat/shared/src/redux/slices/storySlice';
+import { fetchReels } from '@instachat/shared/src/redux/slices/reelSlice';
+import { setUnreadCount } from '@instachat/shared/src/redux/slices/notificationSlice';
+import { getUnreadCount } from '@instachat/shared/src/api/Notification.api';
 import FeedPost from '../../components/organisms/FeedPost';
 import StoryList from '../../components/story/StoryList';
 import FeedTabs from '../../components/molecules/FeedTabs';
@@ -40,7 +40,7 @@ import ReelThumbnail from '../../components/molecules/ReelThumbnail';
 import AddContentSheet from '../../components/bottomsheet/AddContentSheet';
 import { ROUTES } from '../../navigation/routes.constants';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
-import feedEvents from '../../utils/feedEvents';
+import feedEvents from '@instachat/shared/src/utils/feedEvents';
 import colors, { gradients } from '../../theme/colors';
 
 const formatCount = (n) => {
@@ -57,8 +57,13 @@ const HomeScreen = ({ navigation }) => {
   const dispatch = useDispatch();
   const insets = useSafeAreaInsets();
 
-  const { posts = [], loading } = useSelector(state => state.feed);
-  const currentUserId = useSelector(state => state.auth.user?._id);
+  const {
+    posts = [],
+    loading,
+    loadingMore,
+    hasMore,
+    filter: loadedFilter,
+  } = useSelector(state => state.feed);
   const unreadCount = useSelector(
     state => state.notifications.unreadCount
   );
@@ -101,14 +106,25 @@ const HomeScreen = ({ navigation }) => {
   /* ======================
      INITIAL LOAD (FOCUS SAFE)
   ====================== */
+  // The feed itself is only (re)loaded when empty or when the tab
+  // changes: refetching page 1 on every focus would throw away the
+  // pages the user scrolled through (e.g. after opening a post).
+  // Pull-to-refresh and the refreshFeed event cover freshness.
+  const postsLoaded = posts.length > 0;
   useFocusEffect(
     useCallback(() => {
-      dispatch(fetchFeed(activeFilter));
+      if (!postsLoaded || loadedFilter !== activeFilter) {
+        dispatch(fetchFeed(activeFilter));
+      }
       dispatch(fetchStories());
       if (reels.length === 0) dispatch(fetchReels({ page: 1 }));
       fetchUnreadCount();
-    }, [dispatch, fetchUnreadCount, reels.length, activeFilter])
+    }, [dispatch, fetchUnreadCount, reels.length, activeFilter, postsLoaded, loadedFilter])
   );
+
+  const handleEndReached = useCallback(() => {
+    if (hasMore) dispatch(fetchMoreFeed());
+  }, [dispatch, hasMore]);
 
   /* ======================
      UNREAD COUNT POLLING
@@ -167,32 +183,19 @@ const HomeScreen = ({ navigation }) => {
   /* ======================
      HANDLE POST DELETION
   ====================== */
+  // Hide it locally; refetching page 1 would drop the loaded pages.
   const handlePostDeleted = useCallback((postId) => {
-    console.log('Post deleted:', postId);
-    // Add to deleted set for immediate UI update
     setDeletedPostIds(prev => new Set([...prev, postId]));
-    
-    // Optionally refresh feed after a short delay
-    setTimeout(() => {
-      dispatch(fetchFeed());
-    }, 500);
-  }, [dispatch]);
+  }, []);
 
   /* ======================
      NORMALIZE POSTS
   ====================== */
-  const normalizedPosts = useMemo(() => {
-    if (!currentUserId) return posts;
-
-    return posts
-      .filter(post => !deletedPostIds.has(post._id)) // Filter out deleted posts
-      .map(post => ({
-        ...post,
-        isLiked:
-          Array.isArray(post.likes) &&
-          post.likes.includes(currentUserId),
-      }));
-  }, [posts, currentUserId, deletedPostIds]);
+  // isLiked comes from the server (it no longer sends the likers list).
+  const normalizedPosts = useMemo(
+    () => posts.filter(post => !deletedPostIds.has(post._id)),
+    [posts, deletedPostIds]
+  );
 
   const mergedPosts = useMemo(
     () => [...uploadPreviews, ...normalizedPosts],
@@ -370,6 +373,13 @@ const HomeScreen = ({ navigation }) => {
               tintColor="#fff"
             />
           }
+          onEndReached={handleEndReached}
+          onEndReachedThreshold={1.5}
+          ListFooterComponent={
+            loadingMore ? (
+              <ActivityIndicator style={styles.footerLoader} color="#fff" />
+            ) : null
+          }
           onViewableItemsChanged={onViewableItemsChanged}
           viewabilityConfig={viewabilityConfig}
           showsVerticalScrollIndicator={false}
@@ -398,6 +408,7 @@ export default React.memo(HomeScreen);
 ====================== */
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
+  footerLoader: { paddingVertical: 24 },
   header: {
     height: HEADER_HEIGHT,
     paddingHorizontal: 14,

@@ -18,7 +18,7 @@ Admin panel (Vite) ─┼─► https://api.yourdomain.com  (Nginx → Node/Expr
 ```
 
 Two separate domains matter here and the app breaks in confusing ways if they're mixed up:
-- **API domain** (`api.yourdomain.com`) — the Express server. Used by `frontend/instachat/src/services/api.js` (`API_URL`) and `socket.js` (`SOCKET_URL`), and by `admin-panel/vite.config.ts`'s proxy in dev.
+- **API domain** (`api.yourdomain.com`) — the Express server. The mobile app reads it from `EXPO_PUBLIC_API_URL` / `EXPO_PUBLIC_SOCKET_URL` (defaults in `frontend/shared/src/platform.native.js`; the app shares its API, Redux and socket code with web via `frontend/shared`), and it is also used by `admin-panel/vite.config.ts`'s proxy in dev.
 - **CDN domain** (`cdn.yourdomain.com`) — CloudFront in front of S3. Used by the backend's `CDN_BASE_URL` env var to build the public URLs stored on posts/reels/stories.
 
 If `API_URL` ever points at a domain that doesn't resolve (this exact bug happened during local dev — see git history), every request fails silently from the app's perspective with generic network errors. Always curl the health endpoint after any URL change: `curl https://api.yourdomain.com/api/v1/health`.
@@ -167,9 +167,14 @@ POSTGRES_URL=postgres://<user>:<password>@<host>:5432/instachat
 POSTGRES_SSL=true
 ALLOWED_ORIGINS=https://app.yourdomain.com,https://admin.yourdomain.com
 JWT_SECRET=<long random value, min 32 chars: openssl rand -hex 48>
-# Login session length. The code now honors this value (it used to be
-# ignored and tokens always lasted 30d) — keep 30d to avoid weekly logouts.
+# Long-lived token for app builds older than refresh-token support.
 JWT_EXPIRES_IN=30d
+# Current clients: 15-minute access tokens + rotating refresh tokens
+# (see backend/.env.example for what each does).
+ACCESS_TOKEN_TTL=15m
+REFRESH_TOKEN_TTL_DAYS=30
+SESSION_MAX_DAYS=180
+REFRESH_COOKIE_SAMESITE=lax
 REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 AWS_ACCESS_KEY_ID=<from S3 IAM step>
@@ -264,6 +269,31 @@ curl https://api.yourdomain.com/api/v1/health
 
 pm2 logs instachat-api --lines 50   # tail logs if anything looks off
 ```
+
+### 4.6 Upgrade notes: pagination, sessions, audit log
+
+One-time steps when deploying this release over an existing database:
+
+- **New indexes build on startup** (Mongoose `autoIndex`): Post
+  `{createdAt,_id}` / `{user,createdAt,_id}` and Message
+  `{chat,createdAt,_id}`. On a large collection, build them first from
+  the shell during a quiet period. Then drop the ones they replace:
+  ```
+  db.posts.dropIndex('createdAt_-1')
+  db.posts.dropIndex('user_1_createdAt_-1')
+  db.messages.dropIndex('chat_1_createdAt_1')
+  ```
+- **Refresh-token cookies:** the web app and admin panel now keep their
+  refresh token in an httpOnly cookie on the API host, so they must be on
+  the same *site* as the API (e.g. `app.`, `admin.` and `api.yourdomain.com`)
+  with `REFRESH_COOKIE_SAMESITE=lax`. If they are on different sites, set
+  it to `none` (HTTPS only). `ALLOWED_ORIGINS` must list both origins:
+  CORS now allows credentials.
+- **Older app builds keep working:** clients that don't send
+  `X-Auth-Mode` still get the 30-day token. Remove that path once no
+  old builds are in use.
+- **Audit log:** admin actions are written to the `adminactions`
+  collection; superadmins see them under *Audit log* in the admin panel.
 
 ### Make the first admin
 

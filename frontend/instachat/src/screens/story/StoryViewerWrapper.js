@@ -2,7 +2,7 @@ import React, { useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useDispatch } from 'react-redux';
 import StoryViewer from '../../components/story/StoryViewer';
-import { markStoriesViewed } from '../../redux/slices/storySlice';
+import { markStoriesViewed } from '@instachat/shared/src/redux/slices/storySlice';
 
 const StoryViewerWrapper = ({ route, navigation }) => {
   const dispatch = useDispatch();

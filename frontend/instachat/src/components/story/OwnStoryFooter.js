@@ -12,9 +12,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getStoryViewers } from '../../api/Story.api';
-
-const PLACEHOLDER = 'https://via.placeholder.com/40';
+import { getStoryViewers } from '@instachat/shared/src/api/Story.api';
+import { avatarSource } from '../../utils/avatar';
 
 /**
  * OwnStoryFooter
@@ -138,9 +137,7 @@ const OwnStoryFooter = ({
                   <View style={styles.viewerItem}>
                     <View style={styles.viewerLeft}>
                       <Image
-                        source={{
-                          uri: item.profilePicture || PLACEHOLDER,
-                        }}
+                        source={avatarSource(item.profilePicture)}
                         style={styles.avatar}
                       />
                       <Text style={styles.username}>

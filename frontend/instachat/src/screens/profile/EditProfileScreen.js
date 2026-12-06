@@ -13,9 +13,10 @@ import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useDispatch, useSelector } from 'react-redux';
 
-import { updateProfile } from '../../redux/slices/authSlice';
-import { getPresignedUploadUrl } from '../../api/Media.api';
+import { updateProfile } from '@instachat/shared/src/redux/slices/authSlice';
+import { getPresignedUploadUrl } from '@instachat/shared/src/api/Media.api';
 import colors from '../../theme/colors';
+import { avatarSource } from '../../utils/avatar';
 
 const EditProfileScreen = ({ navigation }) => {
   const dispatch = useDispatch();
@@ -64,8 +65,6 @@ const EditProfileScreen = ({ navigation }) => {
     Alert.alert('Failed to pick image');
   }
 };
-
-
 
   /* =========================
      UPLOAD AVATAR → AWS
@@ -174,12 +173,7 @@ const EditProfileScreen = ({ navigation }) => {
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
           <Image
-            source={{
-              uri:
-                imageUri ||
-                user?.profilePicture ||
-                'https://via.placeholder.com/150',
-            }}
+            source={avatarSource(imageUri, user?.profilePicture)}
             style={styles.avatar}
           />
         </TouchableOpacity>

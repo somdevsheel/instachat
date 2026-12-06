@@ -27,6 +27,7 @@ exports.adminProtect = async (req, res, next) => {
       message: err.statusCode === 403
         ? 'Your account has been restricted'
         : 'Authentication failed',
+      ...(err.code === 'TOKEN_EXPIRED' ? { code: 'TOKEN_EXPIRED' } : {}),
     });
   }
 

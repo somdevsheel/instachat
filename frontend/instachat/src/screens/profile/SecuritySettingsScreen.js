@@ -1,39 +1,3 @@
-// import React from 'react';
-// import { View, Text, StyleSheet } from 'react-native';
-// import { SafeAreaView } from 'react-native-safe-area-context';
-
-// const SecuritySettingsScreen = () => {
-//   return (
-//     <SafeAreaView style={styles.container}>
-//       <Text style={styles.header}>Security</Text>
-
-//       <Text style={styles.item}>Change password</Text>
-//       <Text style={styles.item}>Login activity</Text>
-//       <Text style={styles.item}>Two-factor authentication</Text>
-//       <Text style={styles.item}>Emails from Instagram</Text>
-//     </SafeAreaView>
-//   );
-// };
-
-// const styles = StyleSheet.create({
-//   container: { flex: 1, backgroundColor: '#fff', padding: 20 },
-//   header: { fontSize: 24, fontWeight: 'bold', marginBottom: 20 },
-//   item: {
-//     paddingVertical: 15,
-//     borderBottomWidth: 1,
-//     borderBottomColor: '#eee',
-//     fontSize: 16,
-//   },
-// });
-
-// export default SecuritySettingsScreen;
-
-
-
-
-
-
-
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -50,14 +14,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { ROUTES } from '../../navigation/routes.constants';
-import { getLoginActivity, toggleTwoFactor, exportMyData } from '../../api/User.api';
+import { getLoginActivity, toggleTwoFactor, exportMyData } from '@instachat/shared/src/api/User.api';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { Linking } from 'react-native';
 import { TERMS_URL, PRIVACY_URL } from '../../constants/legal';
 import { useDispatch } from 'react-redux';
-import api from '../../services/api';
-import { logout } from '../../redux/slices/authSlice';
+import api from '@instachat/shared/src/services/api';
+import { logout } from '@instachat/shared/src/redux/slices/authSlice';
 
 /* =========================
    HELPER: Format Date

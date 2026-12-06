@@ -1,7 +1,7 @@
-import { getPresignedUploadUrl } from '../api/Media.api';
-import { createPost } from '../api/Posts.api';
+import { getPresignedUploadUrl } from '@instachat/shared/src/api/Media.api';
+import { createPost } from '@instachat/shared/src/api/Posts.api';
 import { uploadToS3 } from './uploadToS3';
-import feedEvents from './feedEvents';
+import feedEvents from '@instachat/shared/src/utils/feedEvents';
 
 class UploadQueue {
   constructor() {

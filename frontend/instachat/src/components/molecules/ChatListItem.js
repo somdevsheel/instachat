@@ -7,6 +7,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
+import { avatarSource } from '../../utils/avatar';
 
 const compactTimeAgo = (dateString) => {
   if (!dateString) return '';
@@ -80,9 +81,7 @@ const ChatListItem = ({ chat, otherUser, currentUserId, onPress }) => {
       {/* Avatar */}
       <View style={styles.avatarWrap}>
         <Image
-          source={{
-            uri: otherUser?.profilePicture || 'https://via.placeholder.com/100',
-          }}
+          source={avatarSource(otherUser?.profilePicture)}
           style={styles.avatar}
         />
         {otherUser?.online && <View style={styles.onlineDot} />}

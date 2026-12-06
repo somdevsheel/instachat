@@ -46,12 +46,13 @@ const startTestApp = async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const BASE = `http://127.0.0.1:${server.address().port}`;
 
-  const api = async (method, url, { token, body } = {}) => {
+  const api = async (method, url, { token, body, headers = {} } = {}) => {
     const r = await fetch(BASE + url, {
       method,
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
       },
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -59,7 +60,7 @@ const startTestApp = async () => {
     try {
       json = await r.json();
     } catch {}
-    return { status: r.status, json };
+    return { status: r.status, json, headers: r.headers };
   };
 
   const sign = (id, extra = {}) =>

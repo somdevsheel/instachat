@@ -10,16 +10,33 @@ const redis = require('../config/redis');
  *   (logout) via a Redis deny-list entry that expires with the token.
  * - `tv`: the user's tokenVersion at issue time; bumping it
  *   ("log out everywhere") invalidates every older token.
+ * - `sid`: present on short-lived access tokens issued with a refresh
+ *   session (services/session.service.js). Tokens without it are the
+ *   legacy long-lived kind, for app builds that can't refresh.
  */
-const EXPIRES_IN = () => process.env.JWT_EXPIRES_IN || '30d';
+const LEGACY_EXPIRES_IN = () => process.env.JWT_EXPIRES_IN || '30d';
+const ACCESS_EXPIRES_IN = () => process.env.ACCESS_TOKEN_TTL || '15m';
 const revokedKey = (jti) => `revoked_jwt:${jti}`;
 
-const signToken = (user) =>
+const signToken = (user, { sessionId = null } = {}) =>
   jwt.sign(
-    { id: user._id.toString(), tv: user.tokenVersion || 0 },
+    {
+      id: user._id.toString(),
+      tv: user.tokenVersion || 0,
+      ...(sessionId ? { sid: sessionId.toString() } : {}),
+    },
     process.env.JWT_SECRET,
-    { expiresIn: EXPIRES_IN(), jwtid: crypto.randomUUID() }
+    {
+      expiresIn: sessionId ? ACCESS_EXPIRES_IN() : LEGACY_EXPIRES_IN(),
+      jwtid: crypto.randomUUID(),
+    }
   );
+
+/** Seconds until a freshly signed access token expires (for clients). */
+const accessTokenLifetime = (token) => {
+  const { exp, iat } = jwt.decode(token) || {};
+  return exp && iat ? exp - iat : null;
+};
 
 /** Deny-list this token's jti until it would have expired anyway. */
 const revokeToken = async (decoded) => {
@@ -43,4 +60,4 @@ const isRevoked = async (decoded) => {
   }
 };
 
-module.exports = { signToken, revokeToken, isRevoked };
+module.exports = { signToken, accessTokenLifetime, revokeToken, isRevoked };

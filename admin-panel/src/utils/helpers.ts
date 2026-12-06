@@ -56,3 +56,35 @@ export function truncate(str: string, length: number): string {
   if (!str) return '';
   return str.length > length ? str.substring(0, length) + '...' : str;
 }
+
+const ADMIN_ACTION_LABELS: Record<string, string> = {
+  'user.ban': 'Banned user',
+  'user.unban': 'Unbanned user',
+  'user.suspend': 'Suspended user',
+  'user.delete': 'Deleted user',
+  'post.delete': 'Deleted post',
+  'reel.delete': 'Deleted reel',
+  'story.delete': 'Deleted story',
+  'comment.delete': 'Deleted comment',
+  'report.dismiss': 'Dismissed report',
+  'report.remove_content': 'Removed reported content',
+  'report.warn_user': 'Warned user (report)',
+  'report.suspend_user': 'Suspended user (report)',
+  'report.ban_user': 'Banned user (report)',
+};
+
+export function getAdminActionLabel(action: string): string {
+  return ADMIN_ACTION_LABELS[action] || action;
+}
+
+/** One-line summary of an audit entry's details (snapshot, duration...). */
+export function describeAdminDetails(details: Record<string, any> = {}): string {
+  const parts: string[] = [];
+  if (details.days) parts.push(`${details.days} days`);
+  if (details.reportReason) parts.push(`report: ${details.reportReason}`);
+  const content = details.content || details;
+  if (content.caption) parts.push(`"${truncate(content.caption, 80)}"`);
+  if (content.content) parts.push(`"${truncate(content.content, 80)}"`);
+  if (details.username) parts.push(`@${details.username}`);
+  return parts.join(' · ');
+}

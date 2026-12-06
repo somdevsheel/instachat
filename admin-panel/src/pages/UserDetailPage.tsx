@@ -7,14 +7,21 @@ import {
 import { usersApi } from '../services/api';
 import { User } from '../types';
 import { LoadingState, Avatar, StatusBadge, ConfirmModal } from '../components/UI';
-import { formatDate, formatNumber, timeAgo, truncate } from '../utils/helpers';
+import {
+  formatDate,
+  formatNumber,
+  timeAgo,
+  truncate,
+  getAdminActionLabel,
+  describeAdminDetails,
+} from '../utils/helpers';
 
 export default function UserDetailPage() {
   const { userId } = useParams();
   const navigate = useNavigate();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'posts' | 'reels' | 'reports'>('posts');
+  const [activeTab, setActiveTab] = useState<'posts' | 'reels' | 'reports' | 'history'>('posts');
   const [actionModal, setActionModal] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [reason, setReason] = useState('');
@@ -55,7 +62,15 @@ export default function UserDetailPage() {
     }
   };
 
-  const tabs = ['posts', 'reels', 'reports'] as const;
+  const tabs = ['posts', 'reels', 'reports', 'history'] as const;
+  const tabCount = (tab: (typeof tabs)[number]) =>
+    tab === 'posts'
+      ? data.posts?.length || 0
+      : tab === 'reels'
+        ? data.reels?.length || 0
+        : tab === 'reports'
+          ? data.reportsAgainst?.length || 0
+          : data.moderationHistory?.length || 0;
 
   return (
     <div>
@@ -130,7 +145,7 @@ export default function UserDetailPage() {
               activeTab === tab ? 'bg-dark-700 text-white' : 'text-dark-400 hover:text-dark-200'
             }`}
           >
-            {tab} ({tab === 'posts' ? data.posts?.length : tab === 'reels' ? data.reels?.length : data.reportsAgainst?.length || 0})
+            {tab === 'history' ? 'Moderation history' : tab} ({tabCount(tab)})
           </button>
         ))}
       </div>
@@ -195,6 +210,28 @@ export default function UserDetailPage() {
                   <p className="text-[10px] text-dark-500 mt-1">{timeAgo(report.createdAt)}</p>
                 </div>
                 <StatusBadge status={report.status} />
+              </div>
+            ))}
+          </div>
+        )}
+        {activeTab === 'history' && (
+          <div className="divide-y divide-dark-800">
+            {!data.moderationHistory?.length && (
+              <div className="py-12 text-center text-dark-400 text-sm">No moderation actions on this account</div>
+            )}
+            {data.moderationHistory?.map((entry: any) => (
+              <div key={entry._id} className="px-5 py-3">
+                <p className="text-sm text-dark-100">
+                  <span className="font-medium">{getAdminActionLabel(entry.action)}</span>
+                  <span className="text-dark-400"> by @{entry.actorUsername || 'unknown'}</span>
+                </p>
+                {entry.reason && <p className="text-xs text-dark-300 mt-0.5">Reason: {entry.reason}</p>}
+                {describeAdminDetails(entry.details) && (
+                  <p className="text-xs text-dark-400 mt-0.5">{describeAdminDetails(entry.details)}</p>
+                )}
+                <p className="text-[10px] text-dark-500 mt-1" title={formatDate(entry.createdAt)}>
+                  {timeAgo(entry.createdAt)}
+                </p>
               </div>
             ))}
           </div>

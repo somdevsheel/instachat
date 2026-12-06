@@ -11,7 +11,7 @@ import ChatListScreen from '../screens/messaging/ChatListScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
 import AddContentSheet from '../components/bottomsheet/AddContentSheet';
 
-import { fetchUnreadCount } from '../redux/slices/chatSlice';
+import { fetchUnreadCount } from '@instachat/shared/src/redux/slices/chatSlice';
 import { ROUTES } from './routes.constants';
 import colors from '../theme/colors';
 

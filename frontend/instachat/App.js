@@ -4,12 +4,12 @@ import { Provider, useSelector } from 'react-redux';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import * as Notifications from 'expo-notifications';
-import store from './src/redux/store';
-import { onSessionInvalid } from './src/services/api';
-import { logout } from './src/redux/slices/authSlice';
+import store from '@instachat/shared/src/redux/store';
+import { onSessionInvalid } from '@instachat/shared/src/services/api';
+import { logout } from '@instachat/shared/src/redux/slices/authSlice';
 import AppNavigator from './src/navigation/AppNavigator';
 import { initBackgroundUpload } from './src/services/backgroundUpload';
-import { initSocket, disconnectSocket } from './src/services/socket';
+import { initSocket, disconnectSocket } from '@instachat/shared/src/services/socket';
 import {
   registerForPushNotifications,
   unregisterPushNotifications,

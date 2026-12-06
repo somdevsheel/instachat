@@ -11,12 +11,13 @@ export {
   clearUnread,
 } from './redux/slices/authSlice';
 
-export { fetchFeed, toggleLike, clearFeed } from './redux/slices/feedSlice';
+export { fetchFeed, fetchMoreFeed, toggleLike, clearFeed } from './redux/slices/feedSlice';
 
 export {
   fetchChats,
   getOrCreateChat,
   fetchMessages,
+  fetchOlderMessages,
   sendMessage,
   deleteMessage,
   fetchUnreadCount,

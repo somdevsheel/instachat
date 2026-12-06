@@ -104,8 +104,9 @@ const messageSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Chat history: filter by chat, sort by time.
-messageSchema.index({ chat: 1, createdAt: 1 });
+// Chat history: filter by chat, page by (createdAt, _id) newest-first
+// (walked in reverse). _id is included so the sort uses the index.
+messageSchema.index({ chat: 1, createdAt: 1, _id: 1 });
 // Unread badge: messages addressed to me.
 messageSchema.index({ receiver: 1, createdAt: -1 });
 

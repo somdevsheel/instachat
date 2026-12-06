@@ -20,16 +20,16 @@ import {
   fetchChats,
   fetchUnreadCount,
   setUnreadCount,
-} from '../../redux/slices/chatSlice';
+} from '@instachat/shared/src/redux/slices/chatSlice';
 import ChatListItem from '../../components/molecules/ChatListItem';
-import api from '../../services/api';
-import { markAllAsRead } from '../../api/Chat.api';
+import api from '@instachat/shared/src/services/api';
+import { markAllAsRead } from '@instachat/shared/src/api/Chat.api';
 import { getMyNote, setNote, deleteNote } from '../../api/Notes.api';
 import { ROUTES } from '../../navigation/routes.constants';
 import colors from '../../theme/colors';
+import { avatarSource } from '../../utils/avatar';
 
 const NOTE_MAX_LEN = 60;
-const PLACEHOLDER = 'https://via.placeholder.com/100';
 
 const ChatListScreen = ({ navigation }) => {
   const dispatch = useDispatch();
@@ -237,7 +237,7 @@ const ChatListScreen = ({ navigation }) => {
                 </View>
               )}
               <Image
-                source={{ uri: user?.profilePicture || PLACEHOLDER }}
+                source={avatarSource(user?.profilePicture)}
                 style={styles.activeAvatar}
               />
               <View style={styles.notePlusBadge}>
@@ -259,7 +259,7 @@ const ChatListScreen = ({ navigation }) => {
                   </Text>
                 </View>
               )}
-              <Image source={{ uri: item.profilePicture || PLACEHOLDER }} style={styles.activeAvatar} />
+              <Image source={avatarSource(item.profilePicture)} style={styles.activeAvatar} />
               {item.online && <View style={styles.activeOnlineDot} />}
             </View>
             <Text style={styles.activeLabel} numberOfLines={1}>

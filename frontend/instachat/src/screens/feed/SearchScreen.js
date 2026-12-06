@@ -15,11 +15,12 @@ import { useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import { searchUsers, followUser } from '../../api/User.api';
-import { getTrending } from '../../api/Posts.api';
+import { searchUsers, followUser } from '@instachat/shared/src/api/User.api';
+import { getTrending } from '@instachat/shared/src/api/Posts.api';
 import { ROUTES } from '../../navigation/routes.constants';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
 import colors, { gradients } from '../../theme/colors';
+import { avatarSource } from '../../utils/avatar';
 
 const TOPIC_GRADIENTS = [
   ['#1A2A4A', '#0A3A5A'],
@@ -156,11 +157,7 @@ const SearchScreen = ({ navigation }) => {
           }
         >
           <Image
-            source={{
-              uri:
-                item.profilePicture ||
-                'https://via.placeholder.com/50',
-            }}
+            source={avatarSource(item.profilePicture)}
             style={styles.avatar}
           />
 

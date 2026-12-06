@@ -14,8 +14,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useDispatch } from 'react-redux';
 
-import { verify2FA, clear2FA } from '../../redux/slices/authSlice';
-import { resend2FA } from '../../api/Auth.api';
+import { verify2FA, clear2FA } from '@instachat/shared/src/redux/slices/authSlice';
+import { resend2FA } from '@instachat/shared/src/api/Auth.api';
 import colors from '../../theme/colors';
 
 const OTP_LENGTH = 6;

@@ -15,12 +15,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useSelector } from 'react-redux';
 
-import { likePost, deletePost, savePost } from '../../api/Posts.api';
+import { likePost, deletePost, toggleSavePost } from '@instachat/shared/src/api/Posts.api';
 import { ROUTES } from '../../navigation/routes.constants';
-import { getSocket } from '../../services/socket';
+import { getSocket } from '@instachat/shared/src/services/socket';
 import colors from '../../theme/colors';
 import ReportModal from '../ReportModal';
 import ShareSheet from '../organisms/ShareSheet';
+import { avatarSource } from '../../utils/avatar';
 
 const formatCount = (n) => {
   const num = Number(n) || 0;
@@ -81,10 +82,7 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
   /* =========================
      LIKE STATE (SOURCE OF TRUTH)
   ========================= */
-  const backendLiked =
-    Array.isArray(post?.likes) &&
-    currentUserId &&
-    post.likes.includes(currentUserId);
+  const backendLiked = !!post?.isLiked;
 
   const [liked, setLiked] = useState(backendLiked);
   const [likesCount, setLikesCount] = useState(post?.likesCount || 0);
@@ -172,7 +170,7 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
   const handleSave = async () => {
     setSaved(v => !v);
     try {
-      await savePost(post._id);
+      await toggleSavePost(post._id);
     } catch {
       setSaved(v => !v);
     }
@@ -271,8 +269,8 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
             try {
               await deletePost(post._id);
               onPostDeleted?.(post._id);
-            } catch (error) {
-              console.error('Delete error:', error);
+            } catch {
+              Alert.alert('Error', 'Failed to delete post');
               setIsDeleting(false);
             }
           },
@@ -297,9 +295,7 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
       <View style={styles.header}>
         <TouchableOpacity style={styles.userInfo} onPress={openProfile}>
           <Image
-            source={{
-              uri: user.profilePicture || 'https://via.placeholder.com/40',
-            }}
+            source={avatarSource(user.profilePicture)}
             style={styles.avatar}
           />
           <View>
