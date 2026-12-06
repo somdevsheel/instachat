@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import api from './api';
+import api from '@instachat/shared/src/services/api';
 
 /**
  * Direct Story Upload (Expo SDK 54+ safe)

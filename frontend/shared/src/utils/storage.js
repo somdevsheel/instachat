@@ -1,9 +1,6 @@
 /**
- * storage.js
- *
- * CLEAN – PLAIN TEXT – NO DEVICE ID – ANDROID SAFE
- *
- * Location: frontend/instachat/src/utils/storage.js
+ * storage.js: web build (mobile uses storage.native.js, which keeps
+ * tokens in SecureStore).
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -34,6 +31,11 @@ const Storage = {
       return null;
     }
   },
+
+  // On web the refresh token is an httpOnly cookie that scripts never
+  // see; these exist so shared callers needn't check the platform.
+  setRefreshToken: async () => {},
+  getRefreshToken: async () => null,
 
   setUser: async (user) => {
     if (!user) return;

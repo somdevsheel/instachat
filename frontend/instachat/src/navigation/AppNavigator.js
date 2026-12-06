@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { useDispatch, useSelector } from 'react-redux';
-import { loadUser } from '../redux/slices/authSlice';
+import { loadUser } from '@instachat/shared/src/redux/slices/authSlice';
 
 import AuthStack from './AuthStack';
 import MainTab from './MainTab';

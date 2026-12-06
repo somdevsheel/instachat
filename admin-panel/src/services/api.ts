@@ -7,26 +7,70 @@ const api = axios.create({
   baseURL: API_BASE,
   headers: {
     'Content-Type': 'application/json',
+    // Short-lived access token; the refresh token is an httpOnly cookie
+    // (named rt_admin, so it can't collide with the web app's).
+    'X-Auth-Mode': 'cookie',
+    'X-Auth-Client': 'admin',
   },
+  withCredentials: true,
 });
 
 // Attach token to every request
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('admin_token');
-  if (token) {
+  if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
-// Handle 401 errors
+/**
+ * Access tokens last ~15 minutes. On 401 TOKEN_EXPIRED, exchange the
+ * refresh cookie for a new access token and retry once. Concurrent
+ * requests share one refresh (each refresh token works only once).
+ */
+let refreshInFlight: Promise<string | null> | null = null;
+
+const refreshAccessToken = (): Promise<string | null> => {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = axios
+    .post(`${API_BASE}/auth/refresh`, null, {
+      withCredentials: true,
+      headers: { 'X-Auth-Client': 'admin' },
+    })
+    .then((res) => {
+      localStorage.setItem('admin_token', res.data.token);
+      return res.data.token as string;
+    })
+    .catch(() => null)
+    .finally(() => {
+      refreshInFlight = null;
+    });
+  return refreshInFlight;
+};
+
+const endLocalSession = () => {
+  localStorage.removeItem('admin_token');
+  localStorage.removeItem('admin_user');
+  window.location.href = '/login';
+};
+
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      localStorage.removeItem('admin_token');
-      localStorage.removeItem('admin_user');
-      window.location.href = '/login';
+  async (error) => {
+    const config = error.config || {};
+    const isLoginCall = /\/auth\/(login|verify-2fa|resend-2fa|logout)$/.test(config.url || '');
+
+    if (error.response?.data?.code === 'TOKEN_EXPIRED' && !config._retriedAfterRefresh) {
+      const token = await refreshAccessToken();
+      if (token) {
+        config._retriedAfterRefresh = true;
+        config.headers.Authorization = `Bearer ${token}`;
+        return api(config);
+      }
+      endLocalSession();
+    } else if (error.response?.status === 401 && !isLoginCall) {
+      endLocalSession();
     }
     return Promise.reject(error);
   }
@@ -36,6 +80,10 @@ api.interceptors.response.use(
 export const authApi = {
   login: (email: string, password: string) =>
     api.post('/auth/login', { email, password }),
+  // Ends the server session and clears the refresh cookie. Takes the
+  // token explicitly: the caller clears local storage right after.
+  logout: (token: string) =>
+    api.post('/auth/logout', null, { headers: { Authorization: `Bearer ${token}` } }),
 };
 
 // ============ DASHBOARD ============
@@ -91,6 +139,12 @@ export const reportsApi = {
   getById: (reportId: string) => api.get(`/admin/reports/${reportId}`),
   takeAction: (reportId: string, action: string, adminNotes: string) =>
     api.put(`/admin/reports/${reportId}/action`, { action, adminNotes }),
+};
+
+// ============ AUDIT LOG (superadmin) ============
+export const auditApi = {
+  getAll: (params: Record<string, string | number>) =>
+    api.get('/admin/audit-log', { params }),
 };
 
 export default api;

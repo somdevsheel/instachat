@@ -12,11 +12,13 @@ const {
   resend2FA,
   logout,
   logoutAll,
+  refresh,
 } = require("../controllers/auth.controller");
 
 const { protect } = require("../middlewares/auth.middleware");
 const {
   authLimiter,
+  refreshLimiter,
   loginLimiter,
   otpSendLimiter,
   otpVerifyLimiter,
@@ -28,6 +30,12 @@ const {
 router.get("/me", protect, getMe);
 router.post("/logout", protect, logout);
 router.post("/logout-all", protect, logoutAll);
+
+/* =========================
+   REFRESH: every signed-in client calls this every ~15 minutes, so it
+   has its own, roomier limit instead of the strict auth one.
+========================= */
+router.post("/refresh", refreshLimiter, refresh);
 
 // Per-IP ceiling for every auth endpoint; each route adds a tighter
 // per-IP+email limit on top.

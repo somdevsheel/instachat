@@ -17,6 +17,7 @@ const Listing = require('../models/Listing');
 const Group = require('../models/Group');
 const Event = require('../models/Event');
 const Otp = require('../models/Otp.model');
+const Session = require('../models/session.model');
 
 /**
  * ======================================================
@@ -102,6 +103,8 @@ const deleteAccountData = async (userId) => {
     }),
     Post.deleteMany({ repostOf: { $in: [...postIds, ...reelIds] } }),
     Note.deleteMany({ user: uid }),
+    // Refresh-token sessions (device + IP records).
+    Session.deleteMany({ user: uid }),
     Listing.deleteMany({ seller: uid }),
     Group.deleteMany({ creator: uid }),
     Event.deleteMany({ host: uid }),

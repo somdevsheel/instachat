@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useParams, useLocation, useNavigate, Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   fetchMessages,
+  fetchOlderMessages,
   fetchChats,
   sendMessage,
   addMessage,
@@ -93,7 +94,9 @@ export default function ChatDetailPage() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
-  const { messages, loading, chats } = useSelector((state) => state.chat);
+  const { messages, loading, loadingOlder, hasMoreMessages, chats } = useSelector(
+    (state) => state.chat
+  );
   const { user } = useSelector((state) => state.auth);
 
   const [text, setText] = useState('');
@@ -102,6 +105,9 @@ export default function ChatDetailPage() {
   const [pendingAttachment, setPendingAttachment] = useState(null);
   const [uploading, setUploading] = useState(false);
   const bottomRef = useRef(null);
+  const listRef = useRef(null);
+  const prevScrollHeightRef = useRef(null);
+  const didInitialScrollRef = useRef(false);
   const typingTimeoutRef = useRef(null);
   const isTypingRef = useRef(false);
   const fileInputRef = useRef(null);
@@ -181,15 +187,45 @@ export default function ChatDetailPage() {
     };
   }, [dispatch, chatId, user?._id]);
 
+  // Keyed on the newest message (not the whole array) so loading older
+  // messages at the top doesn't scroll to the bottom or re-mark as read.
+  const newestMessageId = messages[messages.length - 1]?._id;
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    didInitialScrollRef.current = false;
+  }, [chatId]);
+
+  useEffect(() => {
+    if (!newestMessageId) return;
+    // First paint jumps straight to the bottom; later messages animate.
+    bottomRef.current?.scrollIntoView({
+      behavior: didInitialScrollRef.current ? 'smooth' : 'auto',
+    });
+    didInitialScrollRef.current = true;
 
     // Tell the backend I've seen what's currently in this chat — covers
     // both opening the chat and new messages arriving while it's open.
-    if (messages.length > 0) {
-      chatApi.markChatRead(chatId).catch(() => {});
+    chatApi.markChatRead(chatId).catch(() => {});
+  }, [newestMessageId, chatId]);
+
+  // Near the top: fetch the previous page.
+  const handleMessagesScroll = () => {
+    const el = listRef.current;
+    if (!el || !didInitialScrollRef.current) return;
+    if (el.scrollTop < 150 && hasMoreMessages && !loadingOlder && !loading) {
+      prevScrollHeightRef.current = el.scrollHeight;
+      dispatch(fetchOlderMessages(chatId));
     }
-  }, [messages, chatId]);
+  };
+
+  // After older messages are prepended, keep the same message under the
+  // user's eyes by offsetting scrollTop by the height that was added.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el || prevScrollHeightRef.current == null || loadingOlder) return;
+    el.scrollTop += el.scrollHeight - prevScrollHeightRef.current;
+    prevScrollHeightRef.current = null;
+  }, [messages, loadingOlder]);
 
   useEffect(() => {
     if (otherTyping) bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -284,8 +320,9 @@ export default function ChatDetailPage() {
         <span className="post-username">{username || 'Chat'}</span>
       </div>
 
-      <div className="chat-messages">
+      <div className="chat-messages" ref={listRef} onScroll={handleMessagesScroll}>
         {loading && <div className="centered-message">Loading…</div>}
+        {loadingOlder && <div className="chat-older-loading">Loading earlier messages…</div>}
         {(() => {
           const lastMineIndex = [...messages]
             .map((m, i) => ({ m, i }))

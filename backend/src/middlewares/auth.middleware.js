@@ -18,9 +18,10 @@ exports.protect = async (req, res, next) => {
     return res.status(status).json({
       success: false,
       message: err.statusCode ? err.message : 'Auth failed',
-      // Clients log the user out on this code (revoked / expired session,
-      // banned, deleted) — unlike other 401s such as a wrong password.
-      code: 'SESSION_INVALID',
+      // SESSION_INVALID: clients log the user out (revoked / expired
+      // session, banned, deleted), unlike other 401s such as a wrong
+      // password. TOKEN_EXPIRED: refresh the access token and retry.
+      code: err.code === 'TOKEN_EXPIRED' ? 'TOKEN_EXPIRED' : 'SESSION_INVALID',
     });
   }
 };

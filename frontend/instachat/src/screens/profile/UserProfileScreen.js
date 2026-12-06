@@ -16,11 +16,12 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSelector } from 'react-redux';
 import { useFocusEffect } from '@react-navigation/native';
-import api from '../../services/api';
+import api from '@instachat/shared/src/services/api';
 import { ROUTES } from '../../navigation/routes.constants';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
 import colors, { gradients } from '../../theme/colors';
 import PostGridTile from '../../components/molecules/PostGridTile';
+import { avatarSource } from '../../utils/avatar';
 
 const { width } = Dimensions.get('window');
 const IMAGE_SIZE = (width - 4) / 3;
@@ -225,11 +226,7 @@ const UserProfileScreen = ({ route, navigation }) => {
             <LinearGradient colors={gradients.storyRing} style={styles.storyRing}>
               <View style={styles.storyRingInner}>
                 <Image
-                  source={{
-                    uri:
-                      profileUser.profilePicture ||
-                      'https://via.placeholder.com/100',
-                  }}
+                  source={avatarSource(profileUser.profilePicture)}
                   style={styles.avatar}
                 />
               </View>

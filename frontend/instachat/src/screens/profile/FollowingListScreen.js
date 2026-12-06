@@ -10,8 +10,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSelector } from 'react-redux';
-import api from '../../services/api';
+import api from '@instachat/shared/src/services/api';
 import { ROUTES } from '../../navigation/routes.constants';
+import { avatarSource } from '../../utils/avatar';
 
 const FollowingListScreen = ({ route, navigation }) => {
   const { userId } = route.params || {};
@@ -133,11 +134,7 @@ const FollowingListScreen = ({ route, navigation }) => {
               }
             >
               <Image
-                source={{
-                  uri:
-                    item.profilePicture ||
-                    'https://via.placeholder.com/50',
-                }}
+                source={avatarSource(item.profilePicture)}
                 style={styles.avatar}
               />
               <Text style={styles.username}>{item.username}</Text>

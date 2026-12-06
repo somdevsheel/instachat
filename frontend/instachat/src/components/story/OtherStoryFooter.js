@@ -12,8 +12,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getOrCreateChat, sendMessage } from '../../api/Chat.api';
-import { reactToStory } from '../../api/Story.api';
+import { getOrCreateChat, sendMessage } from '@instachat/shared/src/api/Chat.api';
+import { reactToStory } from '@instachat/shared/src/api/Story.api';
 
 // Reaction options
 const REACTIONS = [

@@ -1,4 +1,5 @@
 const User = require('../models/user.model');
+const getPagination = require('../utils/pagination');
 const Post = require('../models/Post');
 const Reel = require('../models/Reel');
 const Story = require('../models/Story');
@@ -12,6 +13,8 @@ const escapeRegex = require('../utils/escapeRegex');
 const graph = require('../services/graph.service');
 const { deleteAccountData } = require('../services/accountDeletion.service');
 const contentDeletion = require('../services/contentDeletion.service');
+const audit = require('../services/adminAudit.service');
+const AdminAction = require('../models/adminAction.model');
 const logger = require('../utils/logger');
 const mongoose = require('mongoose');
 const { getIO } = require('../services/socket.service');
@@ -149,8 +152,7 @@ exports.getDashboardStats = catchAsync(async (req, res) => {
 
 // GET /api/v1/admin/users
 exports.getUsers = catchAsync(async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 20;
+  const { page, limit } = getPagination(req.query, { defaultLimit: 20, maxLimit: 100 });
   const search = req.query.search || '';
   const status = req.query.status; // active, banned, suspended
   const sortBy = req.query.sortBy || 'createdAt';
@@ -222,11 +224,16 @@ exports.getUserDetail = catchAsync(async (req, res) => {
     return res.status(404).json({ success: false, message: 'User not found' });
   }
 
-  const [posts, reels, reports, reportsMade] = await Promise.all([
+  const [posts, reels, reports, reportsMade, moderationHistory] = await Promise.all([
     Post.find({ user: user._id }).sort({ createdAt: -1 }).limit(20).lean(),
     Reel.find({ user: user._id }).sort({ createdAt: -1 }).limit(20).lean(),
     Report.find({ targetUser: user._id }).sort({ createdAt: -1 }).lean(),
     Report.find({ reporter: user._id }).sort({ createdAt: -1 }).lean(),
+    AdminAction.find({ targetUser: user._id })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .select('-ip')
+      .lean(),
   ]);
 
   res.status(200).json({
@@ -237,6 +244,7 @@ exports.getUserDetail = catchAsync(async (req, res) => {
       reels,
       reportsAgainst: reports,
       reportsMade,
+      moderationHistory,
       ...(await graph.getCounts(user._id)),
     },
   });
@@ -262,6 +270,15 @@ exports.banUser = catchAsync(async (req, res) => {
 
   disconnectUser(user._id);
 
+  await audit.record(req, {
+    action: 'user.ban',
+    targetType: 'user',
+    targetId: user._id,
+    targetUser: user._id,
+    targetUsername: user.username,
+    reason: user.banReason,
+  });
+
   res.status(200).json({
     success: true,
     message: `User @${user.username} has been banned`,
@@ -286,6 +303,15 @@ exports.unbanUser = catchAsync(async (req, res) => {
   if (!user) {
     return res.status(404).json({ success: false, message: 'User not found' });
   }
+
+  await audit.record(req, {
+    action: 'user.unban',
+    targetType: 'user',
+    targetId: user._id,
+    targetUser: user._id,
+    targetUsername: user.username,
+    reason: typeof req.body?.reason === 'string' ? req.body.reason : '',
+  });
 
   res.status(200).json({
     success: true,
@@ -320,6 +346,16 @@ exports.suspendUser = catchAsync(async (req, res) => {
 
   disconnectUser(user._id);
 
+  await audit.record(req, {
+    action: 'user.suspend',
+    targetType: 'user',
+    targetId: user._id,
+    targetUser: user._id,
+    targetUsername: user.username,
+    reason: user.banReason,
+    details: { days: suspendDays, suspendedUntil },
+  });
+
   res.status(200).json({
     success: true,
     message: `User @${user.username} suspended for ${suspendDays} days`,
@@ -330,7 +366,7 @@ exports.suspendUser = catchAsync(async (req, res) => {
 // DELETE /api/v1/admin/users/:userId
 exports.deleteUser = catchAsync(async (req, res) => {
   await assertCanModerate(req.user, req.params.userId);
-  const user = await User.findById(req.params.userId).select('username');
+  const user = await User.findById(req.params.userId).select('username email createdAt').lean();
   if (!user) {
     return res.status(404).json({ success: false, message: 'User not found' });
   }
@@ -338,6 +374,16 @@ exports.deleteUser = catchAsync(async (req, res) => {
   // Full erasure: content, messages, media, likes, graph... (see service)
   await deleteAccountData(user._id);
   disconnectUser(user._id);
+
+  await audit.record(req, {
+    action: 'user.delete',
+    targetType: 'user',
+    targetId: user._id,
+    targetUser: user._id,
+    targetUsername: user.username,
+    reason: typeof req.body?.reason === 'string' ? req.body.reason : '',
+    details: audit.snapshotOf('user', user),
+  });
 
   res.status(200).json({
     success: true,
@@ -351,8 +397,7 @@ exports.deleteUser = catchAsync(async (req, res) => {
 
 // GET /api/v1/admin/posts
 exports.getPosts = catchAsync(async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 20;
+  const { page, limit } = getPagination(req.query, { defaultLimit: 20, maxLimit: 100 });
   const search = req.query.search || '';
   const sortBy = req.query.sortBy || 'createdAt';
   const order = req.query.order === 'asc' ? 1 : -1;
@@ -414,6 +459,15 @@ exports.deletePost = catchAsync(async (req, res) => {
     ),
   ]);
 
+  await audit.record(req, {
+    action: 'post.delete',
+    targetType: 'post',
+    targetId: post._id,
+    targetUser: post.user,
+    reason: typeof req.body?.reason === 'string' ? req.body.reason : '',
+    details: audit.snapshotOf('post', post),
+  });
+
   res.status(200).json({
     success: true,
     message: 'Post deleted successfully',
@@ -426,8 +480,7 @@ exports.deletePost = catchAsync(async (req, res) => {
 
 // GET /api/v1/admin/reels
 exports.getReels = catchAsync(async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 20;
+  const { page, limit } = getPagination(req.query, { defaultLimit: 20, maxLimit: 100 });
   const search = req.query.search || '';
   const sortBy = req.query.sortBy || 'createdAt';
   const order = req.query.order === 'asc' ? 1 : -1;
@@ -485,6 +538,15 @@ exports.deleteReel = catchAsync(async (req, res) => {
     ),
   ]);
 
+  await audit.record(req, {
+    action: 'reel.delete',
+    targetType: 'reel',
+    targetId: reel._id,
+    targetUser: reel.user,
+    reason: typeof req.body?.reason === 'string' ? req.body.reason : '',
+    details: audit.snapshotOf('reel', reel),
+  });
+
   res.status(200).json({
     success: true,
     message: 'Reel deleted successfully',
@@ -497,8 +559,7 @@ exports.deleteReel = catchAsync(async (req, res) => {
 
 // GET /api/v1/admin/stories
 exports.getStories = catchAsync(async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 20;
+  const { page, limit } = getPagination(req.query, { defaultLimit: 20, maxLimit: 100 });
   const showExpired = req.query.showExpired === 'true';
 
   const filter = {};
@@ -545,6 +606,15 @@ exports.deleteStory = catchAsync(async (req, res) => {
     ),
   ]);
 
+  await audit.record(req, {
+    action: 'story.delete',
+    targetType: 'story',
+    targetId: story._id,
+    targetUser: story.user,
+    reason: typeof req.body?.reason === 'string' ? req.body.reason : '',
+    details: audit.snapshotOf('story', story),
+  });
+
   res.status(200).json({
     success: true,
     message: 'Story deleted successfully',
@@ -557,8 +627,7 @@ exports.deleteStory = catchAsync(async (req, res) => {
 
 // GET /api/v1/admin/reports
 exports.getReports = catchAsync(async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 20;
+  const { page, limit } = getPagination(req.query, { defaultLimit: 20, maxLimit: 100 });
   const status = req.query.status; // pending, reviewing, resolved, dismissed
   const targetType = req.query.targetType; // post, reel, story, comment, user
 
@@ -641,6 +710,9 @@ exports.takeReportAction = catchAsync(async (req, res) => {
   report.reviewedAt = new Date();
   report.adminNotes = adminNotes || '';
 
+  // For the audit log: what was removed, captured before it's gone.
+  let contentSnapshot = null;
+
   switch (action) {
     case 'dismiss':
       report.status = 'dismissed';
@@ -653,12 +725,19 @@ exports.takeReportAction = catchAsync(async (req, res) => {
 
       // Delete the content
       if (report.targetType === 'post' && report.targetPost) {
+        contentSnapshot = audit.snapshotOf('post', await Post.findById(report.targetPost).lean());
         await contentDeletion.deletePost(report.targetPost);
       } else if (report.targetType === 'reel' && report.targetReel) {
+        contentSnapshot = audit.snapshotOf(
+          'reel',
+          await Reel.findById(report.targetReel).select('+videoKey').lean()
+        );
         await contentDeletion.deleteReel(report.targetReel);
       } else if (report.targetType === 'story' && report.targetStory) {
+        contentSnapshot = audit.snapshotOf('story', await Story.findById(report.targetStory).lean());
         await contentDeletion.deleteStory(report.targetStory);
       } else if (report.targetType === 'comment' && report.targetComment) {
+        contentSnapshot = audit.snapshotOf('comment', await Comment.findById(report.targetComment).lean());
         await Comment.deleteOne({ _id: report.targetComment });
       }
       break;
@@ -716,6 +795,19 @@ exports.takeReportAction = catchAsync(async (req, res) => {
 
   await report.save();
 
+  await audit.record(req, {
+    action: `report.${action}`,
+    targetType: 'report',
+    targetId: report._id,
+    targetUser: report.targetUser || null,
+    reason: report.adminNotes,
+    details: {
+      reportReason: report.reason,
+      reportedType: report.targetType,
+      ...(contentSnapshot ? { content: contentSnapshot } : {}),
+    },
+  });
+
   res.status(200).json({
     success: true,
     message: `Report ${action} successfully`,
@@ -729,8 +821,7 @@ exports.takeReportAction = catchAsync(async (req, res) => {
 
 // GET /api/v1/admin/comments
 exports.getComments = catchAsync(async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 20;
+  const { page, limit } = getPagination(req.query, { defaultLimit: 20, maxLimit: 100 });
   const search = req.query.search || '';
 
   const filter = {};
@@ -784,6 +875,15 @@ exports.deleteComment = catchAsync(async (req, res) => {
   }
 
   await Comment.deleteOne({ _id: comment._id });
+
+  await audit.record(req, {
+    action: 'comment.delete',
+    targetType: 'comment',
+    targetId: comment._id,
+    targetUser: comment.user,
+    reason: typeof req.body?.reason === 'string' ? req.body.reason : '',
+    details: audit.snapshotOf('comment', comment),
+  });
 
   res.status(200).json({
     success: true,
@@ -884,5 +984,38 @@ exports.createReport = catchAsync(async (req, res) => {
     success: true,
     message: 'Report submitted successfully',
     data: report,
+  });
+});
+
+/* ======================================================
+   AUDIT LOG (SUPERADMIN)
+====================================================== */
+
+// GET /api/v1/admin/audit-log?actor=&targetUser=&action=&before=
+exports.getAuditLog = catchAsync(async (req, res) => {
+  const { page, limit } = getPagination(req.query, { defaultLimit: 50, maxLimit: 100 });
+
+  const filter = {};
+  const isId = (v) => typeof v === 'string' && mongoose.Types.ObjectId.isValid(v);
+  if (isId(req.query.actor)) filter.actor = req.query.actor;
+  if (isId(req.query.targetUser)) filter.targetUser = req.query.targetUser;
+  if (typeof req.query.action === 'string' && AdminAction.ACTIONS.includes(req.query.action)) {
+    filter.action = req.query.action;
+  }
+
+  const [entries, total] = await Promise.all([
+    AdminAction.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    AdminAction.countDocuments(filter),
+  ]);
+
+  res.status(200).json({
+    success: true,
+    data: entries,
+    actions: AdminAction.ACTIONS,
+    pagination: { page, limit, total, pages: Math.ceil(total / limit) },
   });
 });

@@ -89,8 +89,12 @@ const initSocket = (server) => {
 
       socket.user = await verifyAuthToken(token);
       next();
-    } catch {
-      next(new Error('Authentication error: Invalid token'));
+    } catch (err) {
+      const error = new Error('Authentication error: Invalid token');
+      // Clients read err.data.code: TOKEN_EXPIRED means refresh the
+      // access token and reconnect; SESSION_INVALID means log out.
+      error.data = { code: err.code === 'TOKEN_EXPIRED' ? 'TOKEN_EXPIRED' : 'SESSION_INVALID' };
+      next(error);
     }
   });
 

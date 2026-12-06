@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
-import { registerPushToken, removePushToken } from '../api/User.api';
+import { registerPushToken, removePushToken } from '@instachat/shared/src/api/User.api';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({

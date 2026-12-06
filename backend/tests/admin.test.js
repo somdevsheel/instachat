@@ -11,6 +11,7 @@ const User = require('../src/models/user.model');
 const Post = require('../src/models/Post');
 const Report = require('../src/models/report.model');
 const Group = require('../src/models/Group');
+const AdminAction = require('../src/models/adminAction.model');
 
 let ctx, api, sign, connect;
 const u = {};
@@ -206,4 +207,82 @@ test('list endpoints are paginated', async () => {
   assert.ok(capped.json.data.length <= 100, 'limit is capped');
   const page2 = await api('GET', '/api/v1/groups?page=2&limit=50', { token: t.member });
   assert.ok(page2.json.data.length >= 11);
+});
+
+/* =========================
+   AUDIT LOG
+========================= */
+test('moderation actions are recorded in the audit log', async () => {
+  const target = await mkUser('auditee');
+  await api('PUT', `/api/v1/admin/users/${target.id}/suspend`, {
+    token: t.mod,
+    body: { days: 3, reason: 'spam' },
+  });
+  await api('PUT', `/api/v1/admin/users/${target.id}/unban`, { token: t.mod });
+
+  const entries = await AdminAction.find({ targetUser: target._id }).sort({ createdAt: 1 }).lean();
+  assert.deepEqual(entries.map((e) => e.action), ['user.suspend', 'user.unban']);
+  assert.equal(String(entries[0].actor), u.mod.id);
+  assert.equal(entries[0].actorUsername, 'mod');
+  assert.equal(entries[0].reason, 'spam');
+  assert.equal(entries[0].details.days, 3);
+  assert.ok(entries[0].requestId, 'request id kept for tracing');
+});
+
+test('deleted content is snapshotted in the audit log', async () => {
+  const author = await mkUser('auditauthor');
+  const post = await Post.create({
+    user: author._id,
+    caption: 'the offending caption',
+    media: { type: 'image', originalKey: 'k', variants: { original: 'u' } },
+  });
+  const r = await api('DELETE', `/api/v1/admin/posts/${post.id}`, { token: t.mod });
+  assert.equal(r.status, 200);
+
+  const entry = await AdminAction.findOne({ targetId: post._id }).lean();
+  assert.equal(entry.action, 'post.delete');
+  assert.equal(String(entry.targetUser), author.id);
+  assert.equal(entry.details.caption, 'the offending caption');
+});
+
+test('report actions are recorded, with a snapshot of removed content', async () => {
+  const author = await mkUser('reportedauthor');
+  const post = await Post.create({
+    user: author._id,
+    caption: 'reported caption',
+    media: { type: 'image', originalKey: 'k', variants: { original: 'u' } },
+  });
+  const report = await Report.create({
+    reporter: u.member._id,
+    targetType: 'post',
+    targetPost: post._id,
+    targetUser: author._id,
+    reason: 'spam',
+  });
+  const r = await api('PUT', `/api/v1/admin/reports/${report.id}/action`, {
+    token: t.mod,
+    body: { action: 'remove_content', adminNotes: 'clear spam' },
+  });
+  assert.equal(r.status, 200);
+
+  const entry = await AdminAction.findOne({ targetId: report._id }).lean();
+  assert.equal(entry.action, 'report.remove_content');
+  assert.equal(entry.reason, 'clear spam');
+  assert.equal(entry.details.content.caption, 'reported caption');
+});
+
+test('audit log is readable by the superadmin only, and shows on user detail', async () => {
+  assert.equal((await api('GET', '/api/v1/admin/audit-log', { token: t.mod })).status, 403);
+
+  const all = await api('GET', '/api/v1/admin/audit-log', { token: t.boss });
+  assert.equal(all.status, 200);
+  assert.ok(all.json.data.length > 0);
+
+  const byAction = await api('GET', '/api/v1/admin/audit-log?action=post.delete', { token: t.boss });
+  assert.ok(byAction.json.data.every((e) => e.action === 'post.delete'));
+
+  const auditee = await User.findOne({ username: 'auditee' });
+  const detail = await api('GET', `/api/v1/admin/users/${auditee.id}`, { token: t.mod });
+  assert.ok(detail.json.data.moderationHistory.some((e) => e.action === 'user.suspend'));
+  assert.equal(detail.json.data.moderationHistory[0].ip, undefined, 'IP hidden from regular admins');
 });

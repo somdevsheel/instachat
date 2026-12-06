@@ -60,4 +60,9 @@ router.get('/reports', adminController.getReports);
 router.get('/reports/:reportId', adminController.getReportDetail);
 router.put('/reports/:reportId/action', adminController.takeReportAction);
 
+/* =========================
+   AUDIT LOG (superadmin only)
+========================= */
+router.get('/audit-log', superAdminOnly, adminController.getAuditLog);
+
 module.exports = router;

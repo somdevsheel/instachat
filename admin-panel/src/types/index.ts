@@ -122,6 +122,23 @@ export interface DashboardStats {
   recentReports: Report[];
 }
 
+export interface AdminAction {
+  _id: string;
+  actor: string;
+  actorUsername: string;
+  actorRole: string;
+  action: string;
+  targetType: 'user' | 'post' | 'reel' | 'story' | 'comment' | 'report';
+  targetId: string;
+  targetUser: string | null;
+  targetUsername: string;
+  reason: string;
+  details: Record<string, any>;
+  requestId?: string;
+  ip?: string;
+  createdAt: string;
+}
+
 export interface Pagination {
   page: number;
   limit: number;

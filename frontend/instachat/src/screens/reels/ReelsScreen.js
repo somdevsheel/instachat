@@ -35,15 +35,16 @@ import {
   trackReelView,
   setCurrentIndex,
   deleteReel,
-} from '../../redux/slices/reelSlice';
+} from '@instachat/shared/src/redux/slices/reelSlice';
 
-import { toggleFollow } from '../../redux/slices/followSlice';
+import { toggleFollow } from '@instachat/shared/src/redux/slices/followSlice';
 
 import { ROUTES } from '../../navigation/routes.constants';
 import colors from '../../theme/colors';
 import ReelOptionsSheet from './ReelOptionsSheet';
-import { submitReport } from '../../api/report.api';
+import { submitReport } from '@instachat/shared/src/api/report.api';
 import ShareSheet from '../../components/organisms/ShareSheet';
+import { avatarSource } from '../../utils/avatar';
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } =
   Dimensions.get('window');
@@ -361,11 +362,7 @@ const ReelItem = memo((props) => {
           onPress={() => onUserPress(item.user)}
         >
           <Image
-            source={{
-              uri:
-                item.user?.profilePicture ||
-                'https://via.placeholder.com/150',
-            }}
+            source={avatarSource(item.user?.profilePicture)}
             style={styles.avatar}
           />
 
@@ -560,7 +557,6 @@ const ReelsScreen = () => {
 
     // Copy link logic - you'll need to implement based on your app's URL scheme
     const link = `yourapp://reel/${selectedReel._id}`;
-    // Clipboard.setString(link);
     Alert.alert('Link copied', 'Reel link copied to clipboard');
   }, [selectedReel]);
 

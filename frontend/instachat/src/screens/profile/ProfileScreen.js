@@ -16,10 +16,11 @@ import { useSelector, useDispatch } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ROUTES } from '../../navigation/routes.constants';
-import { loadUser } from '../../redux/slices/authSlice';
+import { loadUser } from '@instachat/shared/src/redux/slices/authSlice';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
 import colors, { gradients } from '../../theme/colors';
 import PostGridTile from '../../components/molecules/PostGridTile';
+import { avatarSource } from '../../utils/avatar';
 
 const { width } = Dimensions.get('window');
 const IMAGE_SIZE = (width - 4) / 3;
@@ -49,8 +50,8 @@ const ProfileScreen = ({ navigation }) => {
       return user.profilePicture;
     }
 
-    // Fallback
-    return 'https://via.placeholder.com/100';
+    // Fallback: bundled default avatar
+    return null;
   }, [user?.profilePictureCached, user?.profilePicture]);
 
   const handleSwipeLeft = useCallback(() => {
@@ -131,7 +132,7 @@ const ProfileScreen = ({ navigation }) => {
             <LinearGradient colors={gradients.storyRing} style={styles.storyRing}>
               <View style={styles.storyRingInner}>
                 <Image
-                  source={{ uri: profileImageUri }}
+                  source={avatarSource(profileImageUri)}
                   style={styles.avatar}
                 />
               </View>

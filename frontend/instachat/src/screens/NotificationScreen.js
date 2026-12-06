@@ -24,17 +24,18 @@ import {
   markAllAsRead,
   deleteNotification,
   setLoading,
-} from '../redux/slices/notificationSlice';
+} from '@instachat/shared/src/redux/slices/notificationSlice';
 import {
   getNotifications,
   getUnreadCount,
   markNotificationAsRead,
   markAllNotificationsAsRead,
   deleteNotification as deleteNotificationApi,
-} from '../api/Notification.api';
-import { getFollowRequests } from '../api/User.api';
+} from '@instachat/shared/src/api/Notification.api';
+import { getFollowRequests } from '@instachat/shared/src/api/User.api';
 import { ROUTES } from '../navigation/routes.constants';
 import usePullToRefresh from '../hooks/usePullToRefresh';
+import { avatarSource } from '../utils/avatar';
 
 const HEADER_HEIGHT = 50;
 
@@ -229,9 +230,7 @@ const handleNotificationPress = async (notification) => {
       >
         <View style={styles.leftSection}>
           <Image
-            source={{
-              uri: item.sender?.profilePicture || 'https://via.placeholder.com/50',
-            }}
+            source={avatarSource(item.sender?.profilePicture)}
             style={styles.avatar}
           />
           <Text style={styles.typeIcon}>{getNotificationIcon(item.type)}</Text>

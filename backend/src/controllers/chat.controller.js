@@ -18,6 +18,7 @@ const CDN_BASE_URL =
 const mongoose = require('mongoose');
 const { verifyUploadedMedia } = require('../utils/verifyUpload');
 const logger = require('../utils/logger');
+const { encodeCursor, decodeCursor, olderThan, parseLimit } = require('../utils/cursor');
 
 /**
  * "Read receipts" privacy setting, as the app describes it:
@@ -563,10 +564,16 @@ exports.getChatHistory = catchAsync(async (req, res) => {
     return res.status(404).json({ success: false, message: 'Chat not found' });
   }
 
-  const messages = await Message.find({
+  // Newest page first; pass ?before=<nextCursor> for older ones.
+  // Messages within a page are returned oldest-first (display order).
+  const limit = parseLimit(req.query.limit, { def: 30, max: 100 });
+  const cursor = decodeCursor(req.query.before);
+
+  const rows = await Message.find({
     chat: chatId,
     deletedForEveryone: false,
     deletedFor: { $ne: userId },
+    ...(cursor ? olderThan(cursor) : {}),
   })
     .populate('sender receiver', 'username profilePicture')
     .populate({
@@ -584,8 +591,13 @@ exports.getChatHistory = catchAsync(async (req, res) => {
       select: 'videoUrl thumbnailUrl caption likesCount viewsCount user',
       populate: { path: 'user', select: 'username profilePicture' },
     })
-    .sort({ createdAt: 1 })
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit + 1)
     .lean();
+
+  const hasMore = rows.length > limit;
+  const messages = (hasMore ? rows.slice(0, limit) : rows).reverse();
+  const nextCursor = hasMore ? encodeCursor(messages[0]) : null;
 
   const chat = await Chat.findById(chatId).select('participants isGroup').lean();
   const receiptsOff = await getReceiptsOffIds(
@@ -595,6 +607,8 @@ exports.getChatHistory = catchAsync(async (req, res) => {
   res.status(200).json({
     success: true,
     results: messages.length,
+    nextCursor,
+    hasMore,
     data: messages.map((m) => redactReadBy(m, req.user, receiptsOff, chat?.isGroup)),
   });
 });

@@ -130,7 +130,10 @@ app.use(
   cors({
     origin: corsOriginValidator,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Auth-Mode', 'X-Auth-Client'],
+    // The web app's refresh token is an httpOnly cookie (only sent to
+    // /api/v1/auth). Origins are still restricted by corsOriginValidator.
+    credentials: true,
   })
 );
 
@@ -161,7 +164,6 @@ app.use((req, res, next) => {
   stripMongoOperators(req.query);
   next();
 });
-
 
 /* ============================
    GLOBAL RATE LIMITING (REST)

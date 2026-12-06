@@ -20,11 +20,12 @@ import { useDispatch, useSelector } from 'react-redux';
 import * as ImagePicker from 'expo-image-picker';
 import {
   fetchMessages,
+  fetchOlderMessages,
   sendMessage,
   addMessage,
   messageDeleted,
   markChatRead,
-} from '../../redux/slices/chatSlice';
+} from '@instachat/shared/src/redux/slices/chatSlice';
 import MessageBubble from '../../components/molecules/MessageBubble';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -33,11 +34,12 @@ import {
   leaveChatRoom,
   emitTyping,
   emitStopTyping,
-} from '../../services/socket';
-import { markChatRead as markChatReadApi } from '../../api/Chat.api';
-import api from '../../services/api';
+} from '@instachat/shared/src/services/socket';
+import { markChatRead as markChatReadApi } from '@instachat/shared/src/api/Chat.api';
+import api from '@instachat/shared/src/services/api';
 import colors from '../../theme/colors';
 import { uploadChatMedia } from '../../utils/uploadChatMedia';
+import { avatarSource } from '../../utils/avatar';
 
 const ChatDetailScreen = ({ route, navigation }) => {
   const {
@@ -61,7 +63,9 @@ const ChatDetailScreen = ({ route, navigation }) => {
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [lightboxAttachment, setLightboxAttachment] = useState(null);
 
-  const { messages, loading } = useSelector(state => state.chat);
+  const { messages, loading, loadingOlder, hasMoreMessages } = useSelector(
+    state => state.chat
+  );
   const { user } = useSelector(state => state.auth);
 
   /* =========================
@@ -159,13 +163,29 @@ const ChatDetailScreen = ({ route, navigation }) => {
   /* =========================
      AUTO SCROLL
   ========================= */
+  // Keyed on the newest message, not the count: loading older messages
+  // at the top must not yank the view down to the bottom.
+  const newestMessageId = messages[messages.length - 1]?._id;
   useEffect(() => {
-    if (messages.length > 0) {
+    if (newestMessageId) {
       requestAnimationFrame(() => {
         flatListRef.current?.scrollToEnd({ animated: true });
       });
     }
-  }, [messages.length]);
+  }, [newestMessageId]);
+
+  const loadOlder = () => {
+    if (hasMoreMessages && !loadingOlder) dispatch(fetchOlderMessages(chatId));
+  };
+
+  // Only after the user drags: the initial programmatic scroll to the
+  // bottom passes through the top region too.
+  const userDraggedRef = useRef(false);
+  const handleScroll = e => {
+    if (userDraggedRef.current && e.nativeEvent.contentOffset.y < 200) {
+      loadOlder();
+    }
+  };
 
   /* =========================
      TYPING (EMIT)
@@ -269,9 +289,7 @@ const ChatDetailScreen = ({ route, navigation }) => {
         </TouchableOpacity>
 
         <Image
-          source={{
-            uri: profilePicture || 'https://via.placeholder.com/40',
-          }}
+          source={avatarSource(profilePicture)}
           style={styles.avatar}
         />
 
@@ -305,6 +323,22 @@ const ChatDetailScreen = ({ route, navigation }) => {
                   onOpenAttachment={setLightboxAttachment}
                 />
               )}
+              onScrollBeginDrag={() => {
+                userDraggedRef.current = true;
+              }}
+              onScroll={handleScroll}
+              scrollEventThrottle={200}
+              // Keeps the visible message in place when older ones are
+              // prepended above it.
+              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+              ListHeaderComponent={
+                loadingOlder ? (
+                  <ActivityIndicator
+                    style={{ paddingVertical: 12 }}
+                    color={colors.accent}
+                  />
+                ) : null
+              }
               contentContainerStyle={{
                 padding: 12,
                 paddingBottom: 20,

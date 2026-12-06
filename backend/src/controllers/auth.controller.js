@@ -14,7 +14,8 @@ const logger = require('../utils/logger');
    HELPERS
 ========================= */
 
-const { signToken, revokeToken } = require("../utils/authTokens");
+const { signToken, accessTokenLifetime, revokeToken } = require("../utils/authTokens");
+const sessions = require("../services/session.service");
 const { recordLogin } = require("../utils/loginActivity");
 
 // Bump when the Terms / Privacy Policy change materially (see
@@ -44,6 +45,28 @@ const toAuthUser = async (user) => {
   delete obj.password;
   LEGACY_GRAPH_FIELDS.forEach((f) => delete obj[f]);
   return { ...obj, ...(await getFollowIdLists(user._id)) };
+};
+
+/**
+ * Tokens for a successful login, as response-body fields.
+ * - X-Auth-Mode: refresh -> short access token + refreshToken in body
+ * - X-Auth-Mode: cookie  -> short access token; refresh token set as
+ *   an httpOnly cookie
+ * - no header            -> one long-lived token (older app builds)
+ */
+const issueTokens = async (req, res, user) => {
+  const mode = sessions.requestedMode(req);
+  if (!mode) return { token: signToken(user) };
+
+  const { session, refreshToken } = await sessions.createSession(user, req, mode);
+  const token = signToken(user, { sessionId: session._id });
+  if (mode === "cookie") sessions.setRefreshCookie(req, res, refreshToken, session.expiresAt);
+
+  return {
+    token,
+    accessTokenExpiresIn: accessTokenLifetime(token),
+    ...(mode === "refresh" ? { refreshToken } : {}),
+  };
 };
 
 const isNonEmptyString = (value) =>
@@ -306,13 +329,13 @@ exports.login = async (req, res) => {
     /* ==============================
        NORMAL LOGIN (no 2FA)
     ============================== */
-    const token = signToken(user);
+    const tokens = await issueTokens(req, res, user);
     await recordLogin(user._id, req);
 
     return res.status(200).json({
       success: true,
       requires2FA: false,
-      token,
+      ...tokens,
       user: await toAuthUser(user),
     });
   } catch (error) {
@@ -372,12 +395,12 @@ exports.verify2FA = async (req, res) => {
     });
 
     // Now issue the real token
-    const token = signToken(user);
+    const tokens = await issueTokens(req, res, user);
     await recordLogin(user._id, req);
 
     return res.status(200).json({
       success: true,
-      token,
+      ...tokens,
       user: {
         _id: user._id,
         name: user.name,
@@ -584,7 +607,6 @@ exports.verifyForgotPasswordOtp = async (req, res) => {
   }
 };
 
-
 /* =========================
    GET CURRENT USER
 ========================= */
@@ -605,6 +627,7 @@ exports.getMe = async (req, res) => {
       .select("_id media caption createdAt repostOf repostOfModel")
       .populate({
         path: "repostOf",
+        select: "-likes -comments",
         populate: { path: "user", select: "username name profilePicture" },
       });
 
@@ -646,7 +669,58 @@ exports.logout = async (req, res) => {
     // Redis down: the client still discards its token.
     logger.error("Logout revoke error:", error);
   }
+  try {
+    await sessions.endSession(req.user.$locals.token?.sid);
+  } catch (error) {
+    logger.error("Logout session error:", error);
+  }
+  sessions.clearRefreshCookie(req, res);
   return res.status(200).json({ success: true, message: "Logged out" });
+};
+
+/* =========================
+   REFRESH (short-lived access tokens)
+   Body { refreshToken } (mobile) or the httpOnly cookie (web).
+   Returns a new access token and a new refresh token: each refresh
+   token works once (see services/session.service.js).
+========================= */
+
+exports.refresh = async (req, res) => {
+  const presented = sessions.presentedRefreshToken(req);
+  if (!presented) {
+    return res.status(401).json({
+      success: false,
+      message: "No session",
+      code: "SESSION_INVALID",
+    });
+  }
+
+  try {
+    const { user, session, refreshToken } = await sessions.rotate(presented.token, req);
+    const token = signToken(user, { sessionId: session._id });
+
+    if (presented.via === "cookie") {
+      sessions.setRefreshCookie(req, res, refreshToken, new Date(session.expiresAt));
+    }
+
+    return res.status(200).json({
+      success: true,
+      token,
+      accessTokenExpiresIn: accessTokenLifetime(token),
+      ...(presented.via === "body" ? { refreshToken } : {}),
+    });
+  } catch (error) {
+    if (!error.statusCode) {
+      logger.error("Refresh error:", error);
+      return res.status(500).json({ success: false, message: "Server error" });
+    }
+    if (presented.via === "cookie") sessions.clearRefreshCookie(req, res);
+    return res.status(error.statusCode).json({
+      success: false,
+      message: error.message,
+      code: "SESSION_INVALID",
+    });
+  }
 };
 
 /* =========================
@@ -656,6 +730,8 @@ exports.logout = async (req, res) => {
 exports.logoutAll = async (req, res) => {
   try {
     await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
+    await sessions.endAllSessions(req.user._id);
+    sessions.clearRefreshCookie(req, res);
     // Also end any open realtime connections for this account.
     try {
       require("../services/socket.service").getIO().in(req.user._id.toString()).disconnectSockets(true);

@@ -110,6 +110,7 @@ exports.getUserProfile = async (req, res) => {
             .select('media caption user createdAt repostOf repostOfModel')
             .populate({
               path: 'repostOf',
+              select: '-likes -comments',
               populate: { path: 'user', select: 'username name profilePicture' },
             })
             .lean()

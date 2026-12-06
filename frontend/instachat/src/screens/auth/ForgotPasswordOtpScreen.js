@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 
-import { verifyForgotPasswordOtp } from "../../api/Auth.api";
+import { verifyForgotPasswordOtp } from "@instachat/shared/src/api/Auth.api";
 import { ROUTES } from "../../navigation/routes.constants";
 import colors from "../../theme/colors";
 

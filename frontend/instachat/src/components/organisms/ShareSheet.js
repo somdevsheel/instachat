@@ -13,7 +13,8 @@ import {
   Dimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import api from '../../services/api';
+import api from '@instachat/shared/src/services/api';
+import { avatarSource } from '../../utils/avatar';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -166,9 +167,7 @@ export default function ShareSheet({
     return (
       <View style={styles.userRow}>
         <Image
-          source={{
-            uri: item.profilePicture || 'https://via.placeholder.com/44',
-          }}
+          source={avatarSource(item.profilePicture)}
           style={styles.userAvatar}
         />
         <Text style={styles.userName} numberOfLines={1}>

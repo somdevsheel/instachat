@@ -11,7 +11,7 @@ import {
   StyleSheet,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { submitReport } from "../api/report.api";
+import { submitReport } from "@instachat/shared/src/api/report.api";
 
 /**
  * ======================================================

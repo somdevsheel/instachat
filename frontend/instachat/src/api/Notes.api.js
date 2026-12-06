@@ -1,4 +1,4 @@
-import api from '../services/api';
+import api from '@instachat/shared/src/services/api';
 
 /**
  * GET /api/v1/notes/me

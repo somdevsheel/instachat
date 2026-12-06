@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const getPagination = require('../utils/pagination');
 const { PutObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const s3Client = require('../config/s3Client');
@@ -14,6 +15,24 @@ const mongoose = require('mongoose');
 const notificationService = require('../services/notification.service');
 const { verifyUploadedMedia } = require('../utils/verifyUpload');
 const logger = require('../utils/logger');
+const redis = require('../config/redis');
+
+// One counted view per user per reel per window (rewatches and repeated
+// API calls don't inflate the count).
+const VIEW_WINDOW_SECONDS = 6 * 60 * 60;
+
+/**
+ * true if this view should be counted. Fails open: if Redis is down the
+ * view counts, same policy as other Redis use (availability first).
+ */
+const claimView = async (reelId, userId) => {
+  try {
+    const ok = await redis.set(`reel_view:${reelId}:${userId}`, '1', 'EX', VIEW_WINDOW_SECONDS, 'NX');
+    return ok === 'OK';
+  } catch {
+    return true;
+  }
+};
 
 const CDN_BASE_URL =
   process.env.CDN_BASE_URL ||
@@ -157,9 +176,7 @@ exports.createReel = catchAsync(async (req, res) => {
  */
 exports.getReels = catchAsync(async (req, res) => {
   const userId = req.user.id;
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 10;
-  const skip = (page - 1) * limit;
+  const { page, limit, skip } = getPagination(req.query, { defaultLimit: 10, maxLimit: 30 });
 
   logger.debug('🎬 Fetching reels feed:', { userId, page, limit });
 
@@ -460,11 +477,14 @@ exports.incrementView = catchAsync(async (req, res) => {
 
   await access.loadViewable(Reel, reelId, req.user.id);
 
-  const reel = await Reel.findByIdAndUpdate(
-    reelId,
-    { $inc: { viewsCount: 1 } },
-    { new: true }
-  );
+  const counted = await claimView(reelId, req.user.id);
+  const reel = counted
+    ? await Reel.findByIdAndUpdate(
+        reelId,
+        { $inc: { viewsCount: 1 } },
+        { new: true, projection: { viewsCount: 1 } }
+      ).lean()
+    : await Reel.findById(reelId).select('viewsCount').lean();
 
   if (!reel) {
     return res.status(404).json({

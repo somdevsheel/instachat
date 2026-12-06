@@ -18,7 +18,7 @@ import { Video, ResizeMode } from 'expo-av';
 import { Ionicons } from '@expo/vector-icons';
 import { useDispatch } from 'react-redux';
 import colors from '../../theme/colors';
-import { deleteMessage } from '../../redux/slices/chatSlice';
+import { deleteMessage } from '@instachat/shared/src/redux/slices/chatSlice';
 import SharedContentCard from './SharedContentCard';
 
 const MessageBubble = ({ message, isOwnMessage, onOpenAttachment }) => {

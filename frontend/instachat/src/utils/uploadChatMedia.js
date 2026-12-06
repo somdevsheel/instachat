@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { getPresignedUploadUrl } from '../api/Media.api';
+import { getPresignedUploadUrl } from '@instachat/shared/src/api/Media.api';
 
 /**
  * Uploads a picked image/video asset directly to S3 via a presigned URL,

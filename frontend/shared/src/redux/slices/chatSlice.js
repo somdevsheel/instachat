@@ -46,13 +46,57 @@ export const fetchMessages = createAsyncThunk(
   'chat/fetchMessages',
   async (chatId, { rejectWithValue }) => {
     try {
+      // Newest page only; older pages come from fetchOlderMessages.
       const response = await api.get(`/chats/${chatId}`);
-      return response.data.data;
+      return {
+        chatId,
+        messages: response.data.data,
+        nextCursor: response.data.nextCursor ?? null,
+        hasMore: !!response.data.hasMore,
+      };
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || 'Failed to fetch messages'
       );
     }
+  }
+);
+
+/**
+ * Fetch the page of messages before the oldest one loaded.
+ * No-ops while loading or when the start of the chat is reached.
+ */
+export const fetchOlderMessages = createAsyncThunk(
+  'chat/fetchOlderMessages',
+  async (chatId, { getState, rejectWithValue }) => {
+    const { messagesCursor } = getState().chat;
+    try {
+      const response = await api.get(`/chats/${chatId}`, {
+        params: { before: messagesCursor },
+      });
+      return {
+        chatId,
+        messages: response.data.data,
+        nextCursor: response.data.nextCursor ?? null,
+        hasMore: !!response.data.hasMore,
+      };
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data?.message || 'Failed to fetch messages'
+      );
+    }
+  },
+  {
+    condition: (chatId, { getState }) => {
+      const c = getState().chat;
+      return (
+        c.messagesChatId === chatId &&
+        c.hasMoreMessages &&
+        !!c.messagesCursor &&
+        !c.loading &&
+        !c.loadingOlder
+      );
+    },
   }
 );
 
@@ -124,6 +168,10 @@ const chatSlice = createSlice({
   initialState: {
     chats: [],
     messages: [],
+    messagesChatId: null,
+    messagesCursor: null,
+    hasMoreMessages: false,
+    loadingOlder: false,
     activeChat: null,
     loading: false,
     chatsLoading: false,
@@ -207,6 +255,9 @@ const chatSlice = createSlice({
 
     clearMessages: state => {
       state.messages = [];
+      state.messagesChatId = null;
+      state.messagesCursor = null;
+      state.hasMoreMessages = false;
       state.activeChat = null;
     },
 
@@ -255,13 +306,40 @@ const chatSlice = createSlice({
       })
 
       // Fetch Messages
-      .addCase(fetchMessages.pending, state => {
+      .addCase(fetchMessages.pending, (state, action) => {
         state.loading = true;
         state.error = null;
+        // Opening a different chat: don't flash the previous one's messages.
+        if (state.messagesChatId !== action.meta.arg) {
+          state.messages = [];
+          state.messagesCursor = null;
+          state.hasMoreMessages = false;
+        }
+        state.messagesChatId = action.meta.arg;
       })
       .addCase(fetchMessages.fulfilled, (state, action) => {
+        if (action.payload.chatId !== state.messagesChatId) return;
         state.loading = false;
-        state.messages = action.payload;
+        state.messages = action.payload.messages;
+        state.messagesCursor = action.payload.nextCursor;
+        state.hasMoreMessages = action.payload.hasMore;
+      })
+
+      // Older messages (scrolling up)
+      .addCase(fetchOlderMessages.pending, state => {
+        state.loadingOlder = true;
+      })
+      .addCase(fetchOlderMessages.fulfilled, (state, action) => {
+        state.loadingOlder = false;
+        if (action.payload.chatId !== state.messagesChatId) return;
+        const have = new Set(state.messages.map(m => m._id));
+        const older = action.payload.messages.filter(m => !have.has(m._id));
+        state.messages = [...older, ...state.messages];
+        state.messagesCursor = action.payload.nextCursor;
+        state.hasMoreMessages = action.payload.hasMore;
+      })
+      .addCase(fetchOlderMessages.rejected, state => {
+        state.loadingOlder = false;
       })
       .addCase(fetchMessages.rejected, (state, action) => {
         state.loading = false;

@@ -68,6 +68,20 @@ const authLimiter = rateLimit({
 });
 
 /* ============================
+   TOKEN REFRESH
+   Every signed-in client refreshes about every 15 minutes; many users
+   can share one IP (offices, carrier NAT), so this is per IP but
+   generous. Refresh tokens are 256-bit random values, so this is a
+   load guard, not anti-guessing.
+============================ */
+const refreshLimiter = rateLimit({
+  ...base('refresh'),
+  windowMs: 15 * 60 * 1000,
+  limit: 600,
+  message: limitMessage('Too many requests. Please try again later.'),
+});
+
+/* ============================
    LOGIN
    (Only failed attempts count)
 ============================ */
@@ -132,6 +146,7 @@ module.exports = {
   exportLimiter,
   apiLimiter,
   authLimiter,
+  refreshLimiter,
   loginLimiter,
   otpSendLimiter,
   otpVerifyLimiter,

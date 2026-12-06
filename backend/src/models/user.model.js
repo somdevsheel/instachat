@@ -312,6 +312,64 @@ userSchema.pre("save", async function (next) {
   next();
 });
 
+/* =========================
+   AUTH CACHE INVALIDATION
+   services/authCache.service.js caches a snapshot of each user for
+   auth checks. Any write that changes a cached field (or deletes a
+   user) drops that user's entry, so bans, suspensions, password
+   changes and session revocation apply on the next request.
+========================= */
+const authCache = require("../services/authCache.service");
+
+userSchema.pre("save", function (next) {
+  this.$locals.authCacheStale =
+    !this.isNew && authCache.SNAPSHOT_FIELDS.some((f) => this.isModified(f));
+  next();
+});
+
+userSchema.post("save", async function (doc) {
+  if (doc.$locals.authCacheStale) await authCache.invalidate(doc._id);
+});
+
+const QUERY_WRITES = [
+  "updateOne",
+  "updateMany",
+  "findOneAndUpdate",
+  "replaceOne",
+  "findOneAndReplace",
+  "deleteOne",
+  "deleteMany",
+  "findOneAndDelete",
+];
+
+userSchema.pre(QUERY_WRITES, { document: false, query: true }, async function () {
+  const op = this.op;
+  const isDelete = /delete/i.test(op);
+  const isReplace = /replace/i.test(op);
+  if (!isDelete && !isReplace && !authCache.updateTouchesSnapshot(this.getUpdate())) {
+    return;
+  }
+
+  // Collect the affected ids before the write runs (afterwards a delete
+  // or a changed filter field would no longer match).
+  const filter = this.getFilter();
+  const id = filter && filter._id;
+  const isPlainId =
+    id && (typeof id === "string" || id instanceof mongoose.Types.ObjectId);
+  this._authCacheIds = isPlainId
+    ? [id]
+    : await this.model.find(filter).distinct("_id").session(this.getOptions().session || null);
+});
+
+userSchema.post(QUERY_WRITES, { document: false, query: true }, async function () {
+  if (this._authCacheIds) await authCache.invalidate(this._authCacheIds);
+});
+
+// doc.deleteOne()
+userSchema.post("deleteOne", { document: true, query: false }, async function (doc) {
+  await authCache.invalidate(doc._id);
+});
+
 // Content-visibility checks look up private accounts; most users are
 // public, so only index those that aren't.
 userSchema.index(

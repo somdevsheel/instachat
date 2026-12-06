@@ -136,8 +136,10 @@ const PostSchema = new mongoose.Schema(
 /* ==============================
    INDEXES (PERFORMANCE)
 ============================== */
-PostSchema.index({ createdAt: -1 });
-PostSchema.index({ user: 1, createdAt: -1 });
+// Feed pages on (createdAt, _id) — see utils/cursor.js. _id must be in
+// the index or Mongo sorts every matching post in memory.
+PostSchema.index({ createdAt: -1, _id: -1 });
+PostSchema.index({ user: 1, createdAt: -1, _id: -1 });
 PostSchema.index({ hashtags: 1 });
 
 module.exports = mongoose.model('Post', PostSchema);

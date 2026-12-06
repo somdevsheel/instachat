@@ -30,10 +30,11 @@ import { useSelector } from 'react-redux';
 import {
   markStoriesSeen,
   deleteStory,
-} from '../../api/Story.api';
+} from '@instachat/shared/src/api/Story.api';
 
 import OwnStoryFooter from './OwnStoryFooter';
 import OtherStoryFooter from './OtherStoryFooter';
+import { avatarSource } from '../../utils/avatar';
 
 const { width } = Dimensions.get('window');
 const IMAGE_DURATION = 5000;
@@ -333,11 +334,7 @@ const StoryViewer = () => {
       <View style={[styles.topHeader, { top: insets.top + 16 }]}>
         <View style={styles.userRow}>
           <Image
-            source={{
-              uri:
-                currentStory.user?.profilePicture ||
-                'https://via.placeholder.com/40',
-            }}
+            source={avatarSource(currentStory.user?.profilePicture)}
             style={styles.avatar}
           />
           <Text style={styles.username}>

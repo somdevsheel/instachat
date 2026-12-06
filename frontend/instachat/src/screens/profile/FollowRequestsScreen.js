@@ -13,9 +13,10 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   getFollowRequests,
   respondToFollowRequest,
-} from '../../api/User.api';
+} from '@instachat/shared/src/api/User.api';
 import { ROUTES } from '../../navigation/routes.constants';
 import colors from '../../theme/colors';
+import { avatarSource } from '../../utils/avatar';
 
 const FollowRequestsScreen = ({ navigation }) => {
   const [users, setUsers] = useState([]);
@@ -85,9 +86,7 @@ const FollowRequestsScreen = ({ navigation }) => {
                 }
               >
                 <Image
-                  source={{
-                    uri: item.profilePicture || 'https://via.placeholder.com/50',
-                  }}
+                  source={avatarSource(item.profilePicture)}
                   style={styles.avatar}
                 />
                 <View style={styles.rowText}>

@@ -17,7 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSelector } from 'react-redux';
 
 import FeedPost from '../../components/organisms/FeedPost';
-import { getPostById } from '../../api/Posts.api';
+import { getPostById } from '@instachat/shared/src/api/Posts.api';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
 import { ROUTES } from '../../navigation/routes.constants';
 
@@ -43,12 +43,7 @@ const PostDetailScreen = ({ route, navigation }) => {
       
       if (res.success && res.data) {
         // Normalize post with isLiked
-        const normalizedPost = {
-          ...res.data,
-          isLiked: Array.isArray(res.data.likes) && 
-                   res.data.likes.includes(currentUserId),
-        };
-        setPost(normalizedPost);
+        setPost({ ...res.data, isLiked: !!res.data.isLiked });
       } else {
         setError('Post not found');
       }
@@ -185,7 +180,7 @@ const PostDetailScreen = ({ route, navigation }) => {
         >
           <Ionicons name="chatbubble-outline" size={20} color="#0095F6" />
           <Text style={styles.viewCommentsText}>
-            View all {post.comments?.length || 0} comments
+            View all {post.commentsCount || 0} comments
           </Text>
         </TouchableOpacity>
       </ScrollView>

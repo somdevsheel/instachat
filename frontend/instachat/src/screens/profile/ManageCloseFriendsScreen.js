@@ -13,8 +13,9 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   getCloseFriendsCandidates,
   toggleCloseFriend,
-} from '../../api/User.api';
+} from '@instachat/shared/src/api/User.api';
 import colors from '../../theme/colors';
+import { avatarSource } from '../../utils/avatar';
 
 const ManageCloseFriendsScreen = ({ navigation }) => {
   const [users, setUsers] = useState([]);
@@ -91,9 +92,7 @@ const ManageCloseFriendsScreen = ({ navigation }) => {
               onPress={() => handleToggle(item._id)}
             >
               <Image
-                source={{
-                  uri: item.profilePicture || 'https://via.placeholder.com/50',
-                }}
+                source={avatarSource(item.profilePicture)}
                 style={styles.avatar}
               />
               <View style={styles.rowText}>

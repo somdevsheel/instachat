@@ -105,13 +105,23 @@ exports.getFeed = catchAsync(async (req, res) => {
     ? req.query.filter
     : 'for_you';
 
-  const posts = await postService.queryPosts(limit, page, currentUserId, filter);
+  const before = typeof req.query.before === 'string' ? req.query.before : null;
+
+  const { posts, nextCursor, hasMore } = await postService.queryPosts({
+    limit,
+    page,
+    before,
+    currentUserId,
+    filter,
+  });
 
   res.status(200).json({
     success: true,
     page,
     limit,
     results: posts.length,
+    nextCursor,
+    hasMore,
     data: posts,
   });
 });
@@ -559,19 +569,21 @@ exports.getSavedPosts = catchAsync(async (req, res) => {
   const hidden = await access.getHiddenAuthorIds(req.user.id);
   const posts = access.redactHiddenReposts(
     await Post.find({ _id: { $in: user.savedPosts }, user: { $nin: hidden } })
+      .select(postService.HIDDEN_FIELDS)
       .populate('user', 'username name profilePicture')
-      .populate({
-        path: 'repostOf',
-        populate: { path: 'user', select: 'username name profilePicture' },
-      })
+      .populate(postService.REPOST_POPULATE)
       .sort({ createdAt: -1 })
       .lean(),
     hidden
   );
+  const flagged = (await postService.withLikeFlags(posts, req.user.id)).map((p) => ({
+    ...p,
+    isSaved: true,
+  }));
 
   res.status(200).json({
     success: true,
-    results: posts.length,
-    data: posts,
+    results: flagged.length,
+    data: flagged,
   });
 });

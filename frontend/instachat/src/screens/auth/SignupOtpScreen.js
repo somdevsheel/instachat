@@ -15,7 +15,7 @@ import {
 import {
   verifyRegisterOtp,
   requestRegisterOtp,
-} from '../../api/Auth.api';
+} from '@instachat/shared/src/api/Auth.api';
 
 import { ROUTES } from '../../navigation/routes.constants';
 import colors from '../../theme/colors';

@@ -17,8 +17,7 @@ import { TERMS_URL, PRIVACY_URL } from "../../constants/legal";
 import { useDispatch } from "react-redux";
 import { ROUTES } from "../../navigation/routes.constants";
 import colors from "../../theme/colors";
-import { requestRegisterOtp } from "../../api/Auth.api";
-
+import { requestRegisterOtp } from "@instachat/shared/src/api/Auth.api";
 
 const SignupScreen = ({ navigation }) => {
   const dispatch = useDispatch();
@@ -46,11 +45,7 @@ const SignupScreen = ({ navigation }) => {
   try {
     setSubmitting(true);
 
-    // await requestRegisterOtp({
-    //   email: email.trim().toLowerCase(),
-    // });
     await requestRegisterOtp(email.trim().toLowerCase());
-
 
     navigation.navigate(ROUTES.SIGNUP_OTP, {
       email: email.trim().toLowerCase(),
@@ -67,7 +62,6 @@ const SignupScreen = ({ navigation }) => {
     setSubmitting(false);
   }
 };
-
 
   return (
     <KeyboardAvoidingView
