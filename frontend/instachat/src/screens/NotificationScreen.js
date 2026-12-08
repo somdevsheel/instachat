@@ -36,6 +36,7 @@ import { getFollowRequests } from '@instachat/shared/src/api/User.api';
 import { ROUTES } from '../navigation/routes.constants';
 import usePullToRefresh from '../hooks/usePullToRefresh';
 import { avatarSource } from '../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const HEADER_HEIGHT = 50;
 
@@ -65,7 +66,7 @@ const NotificationScreen = ({ navigation }) => {
         .then((res) => setRequestCount((res.data || []).length))
         .catch(() => {});
     } catch (err) {
-      console.error('Error fetching notifications:', err);
+      logger.error('Error fetching notifications:', err);
     } finally {
       dispatch(setLoading(false));
     }
@@ -95,7 +96,7 @@ const NotificationScreen = ({ navigation }) => {
       await markNotificationAsRead(notificationId);
       dispatch(markAsRead(notificationId));
     } catch (err) {
-      console.error('Error marking as read:', err);
+      logger.error('Error marking as read:', err);
     }
   };
 
@@ -108,7 +109,7 @@ const NotificationScreen = ({ navigation }) => {
       await markAllNotificationsAsRead();
       dispatch(markAllAsRead());
     } catch (err) {
-      console.error('Error marking all as read:', err);
+      logger.error('Error marking all as read:', err);
     } finally {
       setLocalLoading(false);
     }
@@ -122,7 +123,7 @@ const NotificationScreen = ({ navigation }) => {
       await deleteNotificationApi(notificationId);
       dispatch(deleteNotification(notificationId));
     } catch (err) {
-      console.error('Error deleting notification:', err);
+      logger.error('Error deleting notification:', err);
     }
   };
 
@@ -130,10 +131,10 @@ const NotificationScreen = ({ navigation }) => {
    HANDLE NOTIFICATION PRESS
 ========================= */
 const handleNotificationPress = async (notification) => {
-  console.log('🔍 Notification clicked:', JSON.stringify(notification, null, 2));
-  console.log('🔍 Notification type:', notification.type);
-  console.log('🔍 Post ID:', notification.post?._id);
-  console.log('🔍 Sender username:', notification.sender?.username);
+  logger.debug('🔍 Notification clicked:', JSON.stringify(notification, null, 2));
+  logger.debug('🔍 Notification type:', notification.type);
+  logger.debug('🔍 Post ID:', notification.post?._id);
+  logger.debug('🔍 Sender username:', notification.sender?.username);
   
   // Mark as read
   if (!notification.read) {
@@ -147,7 +148,7 @@ const handleNotificationPress = async (notification) => {
       break;
 
     case 'follow':
-      console.log('➡️ Navigating to USER_PROFILE');
+      logger.debug('➡️ Navigating to USER_PROFILE');
       navigation.navigate(ROUTES.USER_PROFILE, {
         username: notification.sender?.username,
       });
@@ -155,27 +156,27 @@ const handleNotificationPress = async (notification) => {
       
     case 'like':
     case 'comment':
-      console.log('➡️ Like/Comment notification');
+      logger.debug('➡️ Like/Comment notification');
       if (notification.post?._id) {
-        console.log('➡️ Navigating to POST_DETAIL with postId:', notification.post._id);
+        logger.debug('➡️ Navigating to POST_DETAIL with postId:', notification.post._id);
         navigation.navigate(ROUTES.POST_DETAIL, {
           postId: notification.post._id,
         });
       } else {
-        console.log('⚠️ No post ID found, going back');
+        logger.debug('⚠️ No post ID found, going back');
         navigation.goBack();
       }
       break;
       
     case 'message':
-      console.log('➡️ Navigating to CHAT_DETAIL');
+      logger.debug('➡️ Navigating to CHAT_DETAIL');
       navigation.navigate(ROUTES.CHAT_DETAIL, {
         chatId: notification.sender?._id,
       });
       break;
       
     default:
-      console.log('⚠️ Unknown notification type, going back');
+      logger.debug('⚠️ Unknown notification type, going back');
       navigation.goBack();
       break;
   }

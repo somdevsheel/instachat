@@ -1,4 +1,5 @@
 import api from '../services/api';
+import logger from '../utils/logger';
 
 /**
  * ======================================================
@@ -20,7 +21,7 @@ export const getPresignedUploadUrl = async ({
   context,
 }) => {
   try {
-    console.log('📡 Requesting presign:', {
+    logger.debug('📡 Requesting presign:', {
       mediaType,
       mimeType,
       fileSizeMB,
@@ -49,11 +50,11 @@ export const getPresignedUploadUrl = async ({
       throw new Error(res?.data?.message || 'Presign failed');
     }
 
-    console.log('📦 Presign API response:', res.data);
+    logger.debug('📦 Presign API response:', res.data);
 
     return res.data;
   } catch (error) {
-    console.error(
+    logger.error(
       '❌ Presign request failed:',
       error?.response?.data || error.message
     );

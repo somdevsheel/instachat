@@ -8,6 +8,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import logger from './logger';
 
 const KEYS = {
   TOKEN: 'userToken',
@@ -32,7 +33,7 @@ const Storage = {
       // Drop any plaintext copy left by older app versions.
       await AsyncStorage.removeItem(KEYS.TOKEN);
     } catch (e) {
-      console.error('Failed to save token:', e);
+      logger.error('Failed to save token:', e);
     }
   },
 
@@ -66,7 +67,7 @@ const Storage = {
     try {
       await SecureStore.setItemAsync(KEYS.REFRESH_TOKEN, refreshToken);
     } catch (e) {
-      console.error('Failed to save refresh token:', e);
+      logger.error('Failed to save refresh token:', e);
     }
   },
 
@@ -83,7 +84,7 @@ const Storage = {
     try {
       await AsyncStorage.setItem(KEYS.USER, JSON.stringify(user));
     } catch (e) {
-      console.error('Failed to save user:', e);
+      logger.error('Failed to save user:', e);
     }
   },
 
@@ -102,7 +103,7 @@ const Storage = {
       await SecureStore.deleteItemAsync(KEYS.TOKEN);
       await SecureStore.deleteItemAsync(KEYS.REFRESH_TOKEN);
     } catch (e) {
-      console.error('Failed to clear secure token:', e);
+      logger.error('Failed to clear secure token:', e);
     }
     try {
       await AsyncStorage.multiRemove([
@@ -110,7 +111,7 @@ const Storage = {
         KEYS.USER,
       ]);
     } catch (e) {
-      console.error('Failed to clear session:', e);
+      logger.error('Failed to clear session:', e);
     }
   },
 };

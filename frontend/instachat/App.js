@@ -16,6 +16,7 @@ import {
 } from './src/services/pushNotifications';
 import { navigate } from './src/navigation/navigationRef';
 import { ROUTES } from './src/navigation/routes.constants';
+import logger from '@instachat/shared/src/utils/logger';
 
 // Session revoked elsewhere (logout everywhere, password change, ban):
 // return to the login screen instead of failing every request.
@@ -35,10 +36,10 @@ const SocketInitializer = () => {
 
   useEffect(() => {
     if (isAuthenticated && user?._id) {
-      console.log('🔌 Initializing socket for user:', user._id);
+      logger.debug('🔌 Initializing socket for user:', user._id);
       initSocket();
     } else {
-      console.log('🔌 Disconnecting socket - user not authenticated');
+      logger.debug('🔌 Disconnecting socket - user not authenticated');
       disconnectSocket();
     }
 

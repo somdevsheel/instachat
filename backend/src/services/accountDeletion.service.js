@@ -18,6 +18,7 @@ const Group = require('../models/Group');
 const Event = require('../models/Event');
 const Otp = require('../models/Otp.model');
 const Session = require('../models/session.model');
+const engagement = require('./engagement.service');
 
 /**
  * ======================================================
@@ -57,6 +58,8 @@ const deleteAccountData = async (userId) => {
 
   const postIds = posts.map((p) => p._id);
   const reelIds = reels.map((r) => r._id);
+  // Other people's reposts of their content are deleted along with it.
+  const repostIds = await Post.find({ repostOf: { $in: [...postIds, ...reelIds] } }).distinct('_id');
   const storyIds = stories.map((s) => s._id);
   const directChatIds = chats.filter((c) => !c.isGroup).map((c) => c._id);
   const groupChatIds = chats.filter((c) => c.isGroup).map((c) => c._id);
@@ -124,22 +127,13 @@ const deleteAccountData = async (userId) => {
       { $pull: { readBy: { user: uid }, deletedFor: uid } }
     ),
 
-    // their footprint on other people's content
-    Post.updateMany({ likes: uid }, { $pull: { likes: uid }, $inc: { likesCount: -1 } }),
-    Reel.updateMany({ likes: uid }, { $pull: { likes: uid }, $inc: { likesCount: -1 } }),
+    // their footprint on other people's content: undo their likes (and
+    // fix those counts), drop their saves, and drop everyone's likes and
+    // saves of their own content and of reposts of it.
+    engagement.removeForUser(uid, { Post, Reel }),
+    engagement.removeForTargets([...postIds, ...reelIds, ...repostIds]),
     Comment.updateMany({ likes: uid }, { $pull: { likes: uid }, $inc: { likesCount: -1 } }),
     Comment.updateMany({ mentions: uid }, { $pull: { mentions: uid } }),
-    // Reel comments are embedded: remove theirs and recount.
-    Reel.updateMany({ 'comments.user': uid }, [
-      {
-        $set: {
-          comments: {
-            $filter: { input: '$comments', cond: { $ne: ['$$this.user', uid] } },
-          },
-        },
-      },
-      { $set: { commentsCount: { $size: '$comments' } } },
-    ]),
     Story.updateMany(
       { $or: [{ seenBy: uid }, { 'reactions.user': uid }] },
       { $pull: { seenBy: uid, reactions: { user: uid } } }
@@ -147,20 +141,8 @@ const deleteAccountData = async (userId) => {
     Group.updateMany({ members: uid }, { $pull: { members: uid } }),
     Event.updateMany({ attendees: uid }, { $pull: { attendees: uid } }),
     User.updateMany(
-      {
-        $or: [
-          { savedPosts: { $in: postIds } },
-          { savedReels: { $in: reelIds } },
-          { 'repostedReels.reel': { $in: reelIds } },
-        ],
-      },
-      {
-        $pull: {
-          savedPosts: { $in: postIds },
-          savedReels: { $in: reelIds },
-          repostedReels: { reel: { $in: reelIds } },
-        },
-      }
+      { 'repostedReels.reel': { $in: reelIds } },
+      { $pull: { repostedReels: { reel: { $in: reelIds } } } }
     ),
 
     graph.deleteUserGraph(String(uid)),

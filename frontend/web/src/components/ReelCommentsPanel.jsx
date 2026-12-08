@@ -54,7 +54,7 @@ export default function ReelCommentsPanel({ reelId, onClose, onCountChange }) {
             <Avatar src={c.user?.profilePicture} username={c.user?.username} size={28} />
             <div>
               <span className="post-username">{c.user?.username}</span>{' '}
-              <span className="comment-text">{c.text}</span>
+              <span className="comment-text">{c.content ?? c.text}</span>
               <div className="post-time">{timeAgo(c.createdAt)}</div>
             </div>
           </div>

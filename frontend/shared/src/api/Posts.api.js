@@ -1,4 +1,5 @@
 import api from '../services/api';
+import logger from '../utils/logger';
 
 /* ======================================================
    FEED
@@ -15,7 +16,7 @@ export const getFeed = async ({ filter, before, limit } = {}) => {
     }
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ getFeed error:',
       err?.response?.data || err.message
     );
@@ -37,7 +38,7 @@ export const createPost = async (payload) => {
     }
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ createPost error:',
       err?.response?.data || err.message
     );
@@ -59,7 +60,7 @@ export const likePost = async (postId) => {
     }
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ likePost error:',
       err?.response?.data || err.message
     );
@@ -84,7 +85,7 @@ export const commentOnPost = async (postId, text) => {
     }
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ commentOnPost error:',
       err?.response?.data || err.message
     );
@@ -106,7 +107,7 @@ export const getPostById = async (postId) => {
     }
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ getPostById error:',
       err?.response?.data || err.message
     );
@@ -128,7 +129,7 @@ export const deletePost = async (postId) => {
     }
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ deletePost error:',
       err?.response?.data || err.message
     );
@@ -150,7 +151,7 @@ export const toggleSavePost = async (postId) => {
     }
     return res.data;
   } catch (err) {
-    console.error('❌ toggleSavePost error:', err?.response?.data || err.message);
+    logger.error('❌ toggleSavePost error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -166,7 +167,7 @@ export const sharePost = async (postId) => {
     }
     return res.data;
   } catch (err) {
-    console.error('❌ sharePost error:', err?.response?.data || err.message);
+    logger.error('❌ sharePost error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -182,7 +183,7 @@ export const repostPost = async (postId, caption) => {
     }
     return res.data;
   } catch (err) {
-    console.error('❌ repostPost error:', err?.response?.data || err.message);
+    logger.error('❌ repostPost error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -195,7 +196,7 @@ export const getSavedPosts = async () => {
     }
     return res.data;
   } catch (err) {
-    console.error('❌ getSavedPosts error:', err?.response?.data || err.message);
+    logger.error('❌ getSavedPosts error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -211,7 +212,7 @@ export const getTrending = async () => {
     }
     return res.data;
   } catch (err) {
-    console.error('❌ getTrending error:', err?.response?.data || err.message);
+    logger.error('❌ getTrending error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -227,7 +228,7 @@ export const getReelsFeed = async () => {
     }
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ getReelsFeed error:',
       err?.response?.data || err.message
     );

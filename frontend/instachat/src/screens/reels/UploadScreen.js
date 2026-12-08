@@ -22,6 +22,7 @@ import colors from '../../theme/colors';
 import { uploadReelWithPresign } from '@instachat/shared/src/api/reels.api';
 import { ROUTES } from '../../navigation/routes.constants';
 import { fetchReels } from '@instachat/shared/src/redux/slices/reelSlice';
+import logger from '@instachat/shared/src/utils/logger';
 
 const UploadScreen = () => {
   const navigation = useNavigation();
@@ -57,7 +58,7 @@ const UploadScreen = () => {
         videoMaxDuration: 60, // Max 60 seconds for reels
       });
 
-      console.log('📹 ImagePicker result:', result);
+      logger.debug('📹 ImagePicker result:', result);
 
       if (!result.canceled && result.assets?.length > 0) {
         const asset = result.assets[0];
@@ -84,10 +85,10 @@ const UploadScreen = () => {
 
         setVideoUri(asset.uri);
         setVideoDuration(asset.duration ? asset.duration / 1000 : 0);
-        console.log('✅ Video selected:', asset.uri);
+        logger.debug('✅ Video selected:', asset.uri);
       }
     } catch (error) {
-      console.error('❌ pickVideo error:', error);
+      logger.error('❌ pickVideo error:', error);
       Alert.alert('Error', 'Failed to open gallery. Please try again.');
     }
   };
@@ -115,16 +116,16 @@ const UploadScreen = () => {
         videoMaxDuration: 60,
       });
 
-      console.log('📹 Camera result:', result);
+      logger.debug('📹 Camera result:', result);
 
       if (!result.canceled && result.assets?.length > 0) {
         const asset = result.assets[0];
         setVideoUri(asset.uri);
         setVideoDuration(asset.duration ? asset.duration / 1000 : 0);
-        console.log('✅ Video recorded:', asset.uri);
+        logger.debug('✅ Video recorded:', asset.uri);
       }
     } catch (error) {
-      console.error('❌ recordVideo error:', error);
+      logger.error('❌ recordVideo error:', error);
       Alert.alert('Error', 'Failed to open camera. Please try again.');
     }
   };
@@ -158,7 +159,7 @@ const UploadScreen = () => {
       clearInterval(progressInterval);
       setUploadProgress(100);
 
-      console.log('✅ Reel uploaded successfully:', uploadedReel);
+      logger.debug('✅ Reel uploaded successfully:', uploadedReel);
 
       Alert.alert('Success', 'Reel uploaded successfully!', [
         {
@@ -180,7 +181,7 @@ const UploadScreen = () => {
         },
       ]);
     } catch (error) {
-      console.error('Upload error:', error);
+      logger.error('Upload error:', error);
       Alert.alert(
         'Upload Failed',
         error?.response?.data?.message ||

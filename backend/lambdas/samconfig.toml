@@ -1,0 +1,14 @@
+# sam build && sam deploy  (first time: sam deploy --guided)
+version = 0.1
+
+[default.global.parameters]
+stack_name = "instachat-media"
+
+[default.build.parameters]
+cached = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_image_repos = true
+# region and MediaBucketName are asked for by --guided and saved here.

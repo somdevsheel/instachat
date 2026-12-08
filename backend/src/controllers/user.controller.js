@@ -26,21 +26,49 @@ const CDN_BASE_URL =
 /* ================================
    🔍 SEARCH USERS
 ================================ */
+const SEARCH_LIMIT = 30;
+
 exports.searchUsers = async (req, res) => {
   try {
-    const q = (req.query.q || '').trim();
+    const q = String(req.query.q || '').trim().slice(0, 50);
+    // Usernames are stored lowercase; '@alice' searches for alice.
+    const handle = q.replace(/^@/, '').toLowerCase();
 
-    if (!q) {
+    if (!handle) {
       return res.status(200).json({ success: true, data: [] });
     }
 
     const blockedEitherWay = await graph.getBlockedEitherWayIds(req.user.id);
-    const users = await User.find({
-      username: { $regex: escapeRegex(q), $options: 'i' },
+    const visible = {
       _id: { $ne: req.user.id, $nin: blockedEitherWay },
-    })
-      .select('username profilePicture lastSeen activityStatusVisible')
-      .limit(50);
+      isBanned: { $ne: true },
+    };
+    const fields = 'username name profilePicture lastSeen activityStatusVisible';
+
+    // Both are prefix searches that use an index (no collection scan):
+    // the unique username index, and the case-insensitive name index.
+    // U+FFFF sorts after every other character, so [q, q + U+FFFF)
+    // covers exactly the names that start with q.
+    const [byUsername, byName] = await Promise.all([
+      User.find({ ...visible, username: { $regex: `^${escapeRegex(handle)}` } })
+        .select(fields)
+        .limit(SEARCH_LIMIT),
+      User.find({ ...visible, name: { $gte: q, $lt: `${q}\uffff` } })
+        .collation(User.NAME_SEARCH_COLLATION)
+        .select(fields)
+        .limit(SEARCH_LIMIT),
+    ]);
+
+    // Exact username first, then shorter usernames, then name matches.
+    const seen = new Set();
+    const users = [
+      ...byUsername.sort(
+        (a, b) => (b.username === handle) - (a.username === handle) || a.username.length - b.username.length
+      ),
+      ...byName,
+    ]
+      .filter((u) => !seen.has(u.id) && seen.add(u.id))
+      .slice(0, SEARCH_LIMIT);
 
     const followingSet = new Set(await graph.getFollowingIds(req.user.id));
 
@@ -50,6 +78,7 @@ exports.searchUsers = async (req, res) => {
         return {
           _id: user._id,
           username: user.username,
+          name: user.name,
           profilePicture: user.profilePicture,
           isFollowing: followingSet.has(user._id.toString()),
           online: status.online,

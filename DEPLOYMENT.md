@@ -13,7 +13,7 @@ Admin panel (Vite) ─┼─► https://api.yourdomain.com  (Nginx → Node/Expr
                      │
                      └─► https://cdn.yourdomain.com  (CloudFront → S3 bucket)
                               ▲
-                              └── S3 ObjectCreated event → Lambda (sharp / ffmpeg)
+                              └── S3 Object Created → EventBridge → Lambda (sharp / ffmpeg)
                                   writes thumbnail/medium variants back to the same bucket
 ```
 
@@ -81,22 +81,62 @@ Create an IAM user (or better, an instance role attached to the Lightsail instan
 
 ## 3. Lambda: image/video processing pipeline
 
-`backend/lambdas/imageProcessor.js` and `videoProcessor.js` are S3-event-triggered functions, not deployed as part of the Express app. Deploy them separately per function:
+`backend/lambdas/` holds two functions, deployed with AWS SAM from `backend/lambdas/template.yaml`, separately from the Express app:
 
-### imageProcessor (sharp)
-- `sharp` ships native binaries — building it on your local machine (especially Apple Silicon or Windows) and zipping it up will **not** run on Lambda's Amazon Linux runtime. Either:
-  - build in a matching container: `docker run --rm -v "$PWD":/var/task public.ecr.aws/sam/build-nodejs24.x npm install --arch=x64 --platform=linux --libc=glibc sharp`, or
-  - use a prebuilt Lambda Layer for `sharp` (several public ones exist), or
-  - package as a **container image** Lambda instead of a zip (simplest to get right).
-- Runtime: Node.js 24.x (Node 20 is end-of-life since April 2026 — no security fixes), memory ≥512MB (image resizing is CPU-bound — more memory also means more vCPU on Lambda), timeout ~30s.
+- **imageProcessor** (sharp): `users/U/posts/images/F.ext` → `images/thumbnail/F.webp` (150px) and `images/medium/F.webp` (1080px).
+- **videoProcessor** (ffmpeg): `users/U/posts/videos/F.ext` → `videos/thumbnails/F.jpg` (640px wide, from 1s in).
 
-### videoProcessor (fluent-ffmpeg)
-- Needs an `ffmpeg` binary on `PATH` — Lambda doesn't include one. Attach a public `ffmpeg` Lambda Layer (e.g. the widely-used `ffmpeg-lambda-layer`), or again use a container image with ffmpeg installed.
-- Memory ≥1536MB, timeout close to the max relevant for your video length cap (reels are capped at 100MB client-side — see `reel.controller.js`'s `MAX_REEL_MB`); if transcodes regularly approach the 15-minute Lambda ceiling, move this to a different compute model (Fargate/Batch) instead of forcing it into Lambda.
+Both are packaged as one **container image** (`backend/lambdas/Dockerfile`, Node.js 24 Lambda base image). sharp and ffmpeg are native binaries, and installing them inside the Lambda base image is what makes them match Lambda's Linux; no layers are needed. ffmpeg comes from the `ffmpeg-static` npm package.
 
-### S3 trigger
-- Trigger: `s3:ObjectCreated:*` on the bucket, no prefix/suffix filter needed — both handlers self-filter by checking the key path (they skip anything already under a `thumbnail/`/`medium/` segment) so they don't reprocess their own output. Don't add a suffix filter like `.jpg` that would also match the Lambda's own `.webp` output on a future revision — check the handler logic before changing this.
-- IAM role for both functions: read/write on the same bucket only, plus `logs:CreateLogGroup/CreateLogStream/PutLogEvents`.
+The stack creates:
+- the two functions (image: 1 GB / 30 s; video: 2 GB / 5 min / 1 GB `/tmp`);
+- an EventBridge rule for each, matching "Object Created" events from the media bucket under `users/*/posts/images/*` and `users/*/posts/videos/*`;
+- IAM roles limited to reading those prefixes and writing only the output prefixes;
+- log groups with 30-day retention;
+- a dead-letter SQS queue plus a CloudWatch alarm on it. A failed event is retried twice, then lands in the queue with the original event as the body, so it can be replayed.
+
+The bucket is **not** in the stack. The functions only react to events from it.
+
+### One-time: send the bucket's events to EventBridge
+
+```bash
+aws s3api get-bucket-notification-configuration --bucket <bucket>   # look first
+```
+
+If that prints `{}` (nothing configured), turn EventBridge on:
+
+```bash
+aws s3api put-bucket-notification-configuration --bucket <bucket> \
+  --notification-configuration '{"EventBridgeConfiguration": {}}'
+```
+
+`put-bucket-notification-configuration` **replaces** the whole configuration. If the first command printed anything, add `"EventBridgeConfiguration": {}` to that JSON and put the combined document back.
+
+There is one exception. If it shows an older direct S3 → Lambda trigger for these functions (from a manual setup), drop that trigger in the same edit; otherwise every upload is processed twice. The console route is the same: bucket → Properties → Event notifications → Amazon EventBridge → On.
+
+### Deploy
+
+You need the SAM CLI and Docker:
+
+```bash
+cd backend/lambdas
+sam build                 # builds the image locally
+sam deploy --guided       # first time: region, MediaBucketName, saves samconfig.toml
+sam deploy                # later deploys
+```
+
+`resolve_image_repos` in `samconfig.toml` lets SAM create and manage the ECR repository.
+
+### Check after deploying
+
+1. Upload a post image and a post video from the app. Within a few seconds the `thumbnail/`, `medium/` and `thumbnails/` objects should appear next to them.
+2. The `FailedMediaEvents` queue (stack output `FailedMediaEventsQueueUrl`) should stay empty. If messages arrive, the function's log group has the error.
+
+### Notes
+
+- **The handlers skip their own output.** Their `originalUpload()` key rule (`lambdas/events.js`) must stay in step with `derivedKeys()` in `src/utils/s3Media.js`, which deletes those files with the post. `tests/mediaLambdas.test.js` checks that they agree.
+- **Reels** (`users/U/reels/...`) are not processed. Their thumbnails come from the app.
+- **Long videos:** if video processing regularly nears the 5-minute timeout, raise it (Lambda allows 15 minutes), or move the work to MediaConvert or Fargate (see fix.md item 27).
 
 ---
 
@@ -294,6 +334,63 @@ One-time steps when deploying this release over an existing database:
   old builds are in use.
 - **Audit log:** admin actions are written to the `adminactions`
   collection; superadmins see them under *Audit log* in the admin panel.
+
+### 4.7 Upgrade notes: comments moved out of posts and reels
+
+Post and reel comments are now only read from the `comments`
+collection. Older data may still have comments embedded in the post or
+reel document. Right after deploying:
+
+```bash
+cd backend
+node src/scripts/migrateEmbeddedComments.js --dry-run         # counts only
+node src/scripts/migrateEmbeddedComments.js                   # copy + recount
+node src/scripts/migrateEmbeddedComments.js --drop-embedded   # once the numbers look right
+```
+
+- Until the copy runs, old embedded comments don't show in the apps.
+  Re-running is safe: each copied comment keeps its original id.
+- The first run keeps the embedded arrays as a backup, so they still
+  appear in some reel and post responses. `--drop-embedded` removes them,
+  but only from documents whose comments were all copied.
+- This replaces `migratePostComments.js`, which skipped every post that
+  already had a new-style comment and so could leave old comments behind.
+
+### 4.8 Upgrade notes: likes, saves, reels paging, old graph arrays
+
+**Likes and saves** moved out of the post, reel and user documents into
+the `likes` and `saves` collections. Right after deploying:
+
+```bash
+cd backend
+node src/scripts/migrateLikesAndSaves.js --dry-run         # counts only
+node src/scripts/migrateLikesAndSaves.js                   # copy + recount likesCount
+node src/scripts/migrateLikesAndSaves.js --drop-embedded   # once the numbers look right
+```
+
+Until the copy runs, old likes don't show as liked and old saves are
+missing from the saved lists. A user who re-likes something in that
+window is fine: the copy skips existing rows and recounts.
+
+**Reels feed index:** `{createdAt: -1, _id: -1}` replaces `{createdAt: -1}`.
+After it builds:
+
+```
+db.reels.dropIndex('createdAt_-1')
+```
+
+**Old social-graph arrays** (`followers`, `following`, `blockedUsers`,
+`mutedUsers`, `closeFriends` on users) are unused since the move to
+Postgres. To remove them:
+
+```bash
+node db/scripts/dropLegacyGraphFields.js          # report: pairs in Postgres vs not
+node db/scripts/dropLegacyGraphFields.js --drop   # remove the arrays
+```
+
+A few pairs "not in Postgres" are normal (people unfollowed or unblocked
+since the move). A large number means `migrateGraphToPostgres.js` never
+ran. After `--drop`, the five fields can be deleted from `user.model.js`.
 
 ### Make the first admin
 

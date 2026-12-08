@@ -174,9 +174,11 @@ const userSchema = mongoose.Schema(
       default: true,
     },
 
-    // LEGACY — blocks/mutes now live in PostgreSQL (graph.service).
-    // Kept read-only until db/scripts/migrateGraphToPostgres.js has been
-    // run and verified in production; nothing writes these any more.
+    // LEGACY — blocks/mutes now live in PostgreSQL (graph.service);
+    // nothing reads or writes these. db/scripts/dropLegacyGraphFields.js
+    // removes the data; delete these fields (and followers, following,
+    // closeFriends below) once it has run in production. Until then
+    // select:false keeps the old arrays out of API responses.
     blockedUsers: {
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
       select: false,
@@ -249,8 +251,8 @@ const userSchema = mongoose.Schema(
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
       select: false,
     },
-    savedPosts: [{ type: mongoose.Schema.Types.ObjectId, ref: "Post" }],
-    savedReels: [{ type: mongoose.Schema.Types.ObjectId, ref: "Reel" }],
+    // Saved posts/reels are Save documents; see
+    // scripts/migrateLikesAndSaves.js for the old savedPosts/savedReels.
     repostedReels: [
       {
         reel: { type: mongoose.Schema.Types.ObjectId, ref: "Reel" },
@@ -377,4 +379,10 @@ userSchema.index(
   { partialFilterExpression: { isPrivate: true } }
 );
 
+// User search matches display names by prefix, ignoring case. The query
+// must use the same collation (see NAME_SEARCH_COLLATION) to use this.
+const NAME_SEARCH_COLLATION = { locale: "en", strength: 2 };
+userSchema.index({ name: 1 }, { collation: NAME_SEARCH_COLLATION });
+
 module.exports = mongoose.model("User", userSchema);
+module.exports.NAME_SEARCH_COLLATION = NAME_SEARCH_COLLATION;

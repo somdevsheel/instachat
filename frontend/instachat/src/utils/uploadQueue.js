@@ -2,6 +2,7 @@ import { getPresignedUploadUrl } from '@instachat/shared/src/api/Media.api';
 import { createPost } from '@instachat/shared/src/api/Posts.api';
 import { uploadToS3 } from './uploadToS3';
 import feedEvents from '@instachat/shared/src/utils/feedEvents';
+import logger from '@instachat/shared/src/utils/logger';
 
 class UploadQueue {
   constructor() {
@@ -50,7 +51,7 @@ class UploadQueue {
       feedEvents.emit('refreshFeed');
 
     } catch (err) {
-      console.error('❌ Upload failed:', err);
+      logger.error('❌ Upload failed:', err);
     } finally {
       this.processing = false;
     }

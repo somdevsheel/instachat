@@ -42,6 +42,7 @@ import { ROUTES } from '../../navigation/routes.constants';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
 import feedEvents from '@instachat/shared/src/utils/feedEvents';
 import colors, { gradients } from '../../theme/colors';
+import logger from '@instachat/shared/src/utils/logger';
 
 const formatCount = (n) => {
   const num = Number(n) || 0;
@@ -99,7 +100,7 @@ const HomeScreen = ({ navigation }) => {
       const res = await getUnreadCount();
       dispatch(setUnreadCount(res.data.count));
     } catch (err) {
-      console.error('Unread count error:', err);
+      logger.error('Unread count error:', err);
     }
   }, [dispatch]);
 

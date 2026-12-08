@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import logger from '@instachat/shared/src/utils/logger';
 
 const usePullToRefresh = (refreshFn) => {
   const [refreshing, setRefreshing] = useState(false);
@@ -8,7 +9,7 @@ const usePullToRefresh = (refreshFn) => {
       setRefreshing(true);
       await refreshFn();
     } catch (err) {
-      console.error('Refresh error:', err);
+      logger.error('Refresh error:', err);
     } finally {
       setRefreshing(false);
     }

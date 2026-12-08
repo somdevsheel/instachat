@@ -8,6 +8,9 @@
 // page scripts can't read; the browser sends it with credentials.
 export const AUTH_MODE = 'cookie';
 
+// Vite sets this: true under `vite` dev, false in `vite build` output.
+export const IS_DEV = Boolean(import.meta.env?.DEV);
+
 // The web app sets its real URLs at startup (configureApiBaseUrl /
 // configureSocketUrl in main.jsx).
 export const DEFAULT_API_URL = 'http://localhost:5000/api/v1';

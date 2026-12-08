@@ -97,7 +97,7 @@ export default function SearchPage() {
               <Avatar src={u.profilePicture} username={u.username} size={40} />
               <div>
                 <div className="post-username">{u.username}</div>
-                {u.fullName && <div className="post-time">{u.fullName}</div>}
+                {u.name && <div className="post-time">{u.name}</div>}
               </div>
             </button>
             <button

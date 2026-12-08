@@ -13,6 +13,7 @@ import { useSelector } from 'react-redux';
 import api from '@instachat/shared/src/services/api';
 import { ROUTES } from '../../navigation/routes.constants';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const FollowListScreen = ({ route, navigation }) => {
   const { userId, type } = route.params; // type = followers | following
@@ -28,7 +29,7 @@ const FollowListScreen = ({ route, navigation }) => {
         const res = await api.get(`/users/${userId}/${type}`);
         setUsers(res.data.data);
       } catch (e) {
-        console.error('Fetch list error:', e);
+        logger.error('Fetch list error:', e);
       } finally {
         setLoading(false);
       }
@@ -59,7 +60,7 @@ const FollowListScreen = ({ route, navigation }) => {
         )
       );
     } catch (err) {
-      console.error('Follow toggle error:', err);
+      logger.error('Follow toggle error:', err);
       // Rollback on error
       setUsers(prev =>
         prev.map(u =>

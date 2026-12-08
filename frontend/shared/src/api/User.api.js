@@ -11,6 +11,7 @@
 // ============================== */
 
 import api from '../services/api';
+import logger from '../utils/logger';
 
 /* ==============================
    SEARCH
@@ -190,7 +191,7 @@ export const toggleTwoFactor = async () => {
     const data = res.data;
 
     // ✅ Log raw response so you can verify the shape during development
-    console.log('[toggleTwoFactor] raw response:', JSON.stringify(data));
+    logger.debug('[toggleTwoFactor] raw response:', JSON.stringify(data));
 
     const twoFactorEnabled =
       typeof data.twoFactorEnabled === 'boolean'
@@ -203,7 +204,7 @@ export const toggleTwoFactor = async () => {
 
     if (twoFactorEnabled === null) {
       // Backend responded but we couldn't find the field — log and throw
-      console.warn(
+      logger.warn(
         '[toggleTwoFactor] Could not find twoFactorEnabled in response:',
         JSON.stringify(data)
       );
@@ -221,9 +222,9 @@ export const toggleTwoFactor = async () => {
     };
   } catch (err) {
     // ✅ Detailed error logging so you can see exactly what went wrong
-    console.error('[toggleTwoFactor] status :', err?.response?.status);
-    console.error('[toggleTwoFactor] data   :', JSON.stringify(err?.response?.data));
-    console.error('[toggleTwoFactor] message:', err?.message);
+    logger.error('[toggleTwoFactor] status :', err?.response?.status);
+    logger.error('[toggleTwoFactor] data   :', JSON.stringify(err?.response?.data));
+    logger.error('[toggleTwoFactor] message:', err?.message);
     throw err; // re-throw so SecuritySettingsScreen catch block handles it
   }
 };

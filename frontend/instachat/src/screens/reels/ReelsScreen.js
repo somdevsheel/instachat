@@ -31,6 +31,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   fetchReels,
+  fetchMoreReels,
   toggleReelLike,
   trackReelView,
   setCurrentIndex,
@@ -45,6 +46,7 @@ import ReelOptionsSheet from './ReelOptionsSheet';
 import { submitReport } from '@instachat/shared/src/api/report.api';
 import ShareSheet from '../../components/organisms/ShareSheet';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } =
   Dimensions.get('window');
@@ -228,7 +230,7 @@ const ReelItem = memo((props) => {
     }
 
     if (status.error) {
-      console.error('Video error:', status.error);
+      logger.error('Video error:', status.error);
     }
   }, []);
 
@@ -246,7 +248,7 @@ const ReelItem = memo((props) => {
             onPlaybackStatusUpdate={onPlaybackStatusUpdate}
             onLoad={() => setLoaded(true)}
             onError={(e) => {
-              console.log(e);
+              logger.debug(e);
               setFailed(true);
               setBuffering(false);
             }}
@@ -410,8 +412,7 @@ const ReelsScreen = () => {
 
   const isFocused = useIsFocused();
 
-  const { reels, loading, refreshing, pagination } =
-    useSelector((s) => s.reels);
+  const { reels, loading } = useSelector((s) => s.reels);
 
   const userId = useSelector(
     (s) => s.auth.user?._id
@@ -465,7 +466,7 @@ const ReelsScreen = () => {
       // Clear viewed set to allow retracking views
       viewed.current.clear();
     } catch (error) {
-      console.error('Refresh error:', error);
+      logger.error('Refresh error:', error);
     } finally {
       setIsRefreshing(false);
     }
@@ -479,7 +480,7 @@ const ReelsScreen = () => {
       await dispatch(toggleFollow(user._id)).unwrap();
       // Success - no need to show alert, button will disappear
     } catch (error) {
-      console.error('Follow error:', error);
+      logger.error('Follow error:', error);
       Alert.alert('Error', 'Failed to follow user. Please try again.');
     }
   }, [dispatch]);
@@ -504,7 +505,7 @@ const ReelsScreen = () => {
       // Refresh the list
       await dispatch(fetchReels({ page: 1, refresh: true }));
     } catch (error) {
-      console.error('Delete error:', error);
+      logger.error('Delete error:', error);
       Alert.alert('Error', 'Failed to delete reel. Please try again.');
     }
   }, [selectedReel, dispatch]);
@@ -520,7 +521,7 @@ const ReelsScreen = () => {
       });
       Alert.alert('Thank you', 'We\'ve received your report and will review it shortly.');
     } catch (error) {
-      console.error('Report error:', error);
+      logger.error('Report error:', error);
       Alert.alert('Error', 'Failed to report reel. Please try again.');
     }
   }, [selectedReel]);
@@ -533,7 +534,7 @@ const ReelsScreen = () => {
       Alert.alert('Hidden', 'You won\'t see posts like this in your feed.');
       await dispatch(fetchReels({ page: 1, refresh: true }));
     } catch (error) {
-      console.error('Hide error:', error);
+      logger.error('Hide error:', error);
       Alert.alert('Error', 'Failed to hide reel. Please try again.');
     }
   }, [selectedReel, dispatch]);
@@ -547,7 +548,7 @@ const ReelsScreen = () => {
       // Refresh the list
       await dispatch(fetchReels({ page: 1, refresh: true }));
     } catch (error) {
-      console.error('Unfollow error:', error);
+      logger.error('Unfollow error:', error);
       Alert.alert('Error', 'Failed to unfollow. Please try again.');
     }
   }, [selectedReel, dispatch]);
@@ -589,16 +590,10 @@ const ReelsScreen = () => {
     [navigation]
   );
 
+  // fetchMoreReels is a no-op while loading or when there's no next page.
   const handleLoadMore = useCallback(() => {
-    if (
-      !refreshing &&
-      pagination.page < pagination.totalPages
-    ) {
-      dispatch(
-        fetchReels({ page: pagination.page + 1 })
-      );
-    }
-  }, [dispatch, refreshing, pagination]);
+    dispatch(fetchMoreReels());
+  }, [dispatch]);
 
   /* VIEWABILITY */
   const viewConfig = useRef({

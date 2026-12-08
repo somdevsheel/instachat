@@ -21,6 +21,7 @@ import { ROUTES } from '../../navigation/routes.constants';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
 import colors, { gradients } from '../../theme/colors';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const TOPIC_GRADIENTS = [
   ['#1A2A4A', '#0A3A5A'],
@@ -65,7 +66,7 @@ const SearchScreen = ({ navigation }) => {
       const res = await searchUsers(searchText.trim());
       setUsers(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
-      console.error('Search failed:', err);
+      logger.error('Search failed:', err);
     } finally {
       setLoading(false);
     }
@@ -134,7 +135,7 @@ const SearchScreen = ({ navigation }) => {
         )
       );
     } catch (err) {
-      console.error('Follow failed:', err);
+      logger.error('Follow failed:', err);
       setUsers(previousUsers); // rollback
     }
   };
@@ -161,9 +162,16 @@ const SearchScreen = ({ navigation }) => {
             style={styles.avatar}
           />
 
-          <Text style={styles.username}>
-            {item.username}
-          </Text>
+          <View style={styles.names}>
+            <Text style={styles.username} numberOfLines={1}>
+              {item.username}
+            </Text>
+            {!!item.name && (
+              <Text style={styles.displayName} numberOfLines={1}>
+                {item.name}
+              </Text>
+            )}
+          </View>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -372,10 +380,20 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
 
+  names: {
+    flexShrink: 1,
+  },
+
   username: {
     color: colors.textPrimary,
     fontSize: 16,
     fontWeight: '500',
+  },
+
+  displayName: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    marginTop: 1,
   },
 
   followBtn: {

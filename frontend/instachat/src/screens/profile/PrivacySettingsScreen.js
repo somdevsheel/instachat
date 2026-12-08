@@ -22,6 +22,7 @@ import {
   getMutedUsers,
   muteUser,
 } from '@instachat/shared/src/api/User.api';
+import logger from '@instachat/shared/src/utils/logger';
 
 /* =========================
    TOGGLE ROW
@@ -200,7 +201,7 @@ const PrivacySettingsScreen = ({ navigation }) => {
         setSettings(res.data);
       }
     } catch (err) {
-      console.error('Fetch privacy settings error:', err);
+      logger.error('Fetch privacy settings error:', err);
     } finally {
       setLoading(false);
     }
@@ -247,7 +248,7 @@ const PrivacySettingsScreen = ({ navigation }) => {
         setBlockedUsers(res.data);
       }
     } catch (err) {
-      console.error('Fetch blocked error:', err);
+      logger.error('Fetch blocked error:', err);
     } finally {
       setBlockedLoading(false);
     }
@@ -282,7 +283,7 @@ const PrivacySettingsScreen = ({ navigation }) => {
         setMutedUsers(res.data);
       }
     } catch (err) {
-      console.error('Fetch muted error:', err);
+      logger.error('Fetch muted error:', err);
     } finally {
       setMutedLoading(false);
     }

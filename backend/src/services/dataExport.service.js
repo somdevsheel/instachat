@@ -14,6 +14,8 @@ const Listing = require('../models/Listing');
 const Group = require('../models/Group');
 const Event = require('../models/Event');
 const Note = require('../models/Note');
+const Like = require('../models/like.model');
+const Save = require('../models/save.model');
 
 /**
  * ======================================================
@@ -38,7 +40,7 @@ const exportUserData = async (userId) => {
     .select(
       'name username email phone gender dateOfBirth bio location website profilePicture ' +
         'isPrivate activityStatusVisible showReadReceipts twoFactorEnabled isVerified ' +
-        'loginActivity savedPosts savedReels repostedReels createdAt updatedAt'
+        'loginActivity repostedReels createdAt updatedAt'
     )
     .lean();
   if (!user) return null;
@@ -78,7 +80,14 @@ const exportUserData = async (userId) => {
     .forEach((u) => participantNames.set(u._id.toString(), u.username));
   const nameOf = (id) => participantNames.get(String(id)) || '(deleted user)';
 
-  const { loginActivity, savedPosts, savedReels, repostedReels, ...profile } = user;
+  const { loginActivity, repostedReels, ...profile } = user;
+
+  const [saves, likes] = await Promise.all([
+    Save.find({ user: uid }).sort({ createdAt: -1 }).select('kind target createdAt').lean(),
+    Like.find({ user: uid }).sort({ createdAt: -1 }).select('kind target createdAt').lean(),
+  ]);
+  const entry = ({ target, createdAt }) => ({ id: target, at: createdAt });
+  const ofKind = (rows, kind) => rows.filter((r) => r.kind === kind).map(entry);
 
   return {
     exportedAt: new Date().toISOString(),
@@ -120,7 +129,8 @@ const exportUserData = async (userId) => {
           sentAt: m.createdAt,
         })),
     })),
-    saved: { posts: savedPosts || [], reels: savedReels || [], repostedReels: repostedReels || [] },
+    saved: { posts: ofKind(saves, 'Post'), reels: ofKind(saves, 'Reel'), repostedReels: repostedReels || [] },
+    liked: { posts: ofKind(likes, 'Post'), reels: ofKind(likes, 'Reel') },
     notes,
     listings,
     groups,

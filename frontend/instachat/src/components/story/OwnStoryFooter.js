@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getStoryViewers } from '@instachat/shared/src/api/Story.api';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 /**
  * OwnStoryFooter
@@ -54,7 +55,7 @@ const OwnStoryFooter = ({
       
       setViewers(processedViewers);
     } catch (error) {
-      console.error('Failed to fetch viewers:', error);
+      logger.error('Failed to fetch viewers:', error);
       setViewers([]);
     } finally {
       setLoading(false);

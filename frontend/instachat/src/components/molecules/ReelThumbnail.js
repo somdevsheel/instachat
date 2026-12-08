@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Image, StyleSheet, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as VideoThumbnails from 'expo-video-thumbnails';
+import logger from '@instachat/shared/src/utils/logger';
 
 /**
  * ======================================================
@@ -60,7 +61,7 @@ export default function ReelThumbnail({ videoUrl, thumbnailUrl, style }) {
         }
       } catch (err) {
         // Silently fail — will show placeholder
-        console.log('Thumbnail generation failed:', err.message);
+        logger.debug('Thumbnail generation failed:', err.message);
       } finally {
         if (mounted) setLoading(false);
       }

@@ -22,6 +22,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import api from '@instachat/shared/src/services/api';
 import { ROUTES } from '../../navigation/routes.constants';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -67,7 +68,7 @@ const ReelDetailScreen = ({ route, navigation }) => {
         setError('Reel not found');
       }
     } catch (err) {
-      console.error('Error fetching reel:', err);
+      logger.error('Error fetching reel:', err);
       setError(
         (err?.response?.data?.code === 'PRIVATE_ACCOUNT'
           ? 'This account is private. Follow them to see their reels.'

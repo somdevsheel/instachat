@@ -1,4 +1,5 @@
 import api from '../services/api';
+import logger from '../utils/logger';
 
 /* ================================
    GET TOP-LEVEL COMMENTS FOR A POST
@@ -15,7 +16,7 @@ export const getComments = async postId => {
 
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ getComments error:',
       err?.response?.data || err.message
     );
@@ -39,7 +40,7 @@ export const addComment = async (postId, text, replyTo) => {
 
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ addComment error:',
       err?.response?.data || err.message
     );
@@ -59,7 +60,7 @@ export const getCommentReplies = async commentId => {
     const res = await api.get(`/feed/comments/${commentId}/replies`);
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ getCommentReplies error:',
       err?.response?.data || err.message
     );
@@ -79,7 +80,7 @@ export const toggleCommentLike = async commentId => {
     const res = await api.put(`/feed/comments/${commentId}/like`);
     return res.data;
   } catch (err) {
-    console.error(
+    logger.error(
       '❌ toggleCommentLike error:',
       err?.response?.data || err.message
     );

@@ -275,6 +275,31 @@ test('copy script moves legacy MongoDB arrays into Postgres (idempotent)', async
   assert.equal(await q('SELECT count(*)::int n FROM blocks WHERE blocker_id=$1 AND blocked_id=$2', [l1.id, l3.id]), 1);
   assert.equal(await q('SELECT count(*)::int n FROM close_friends WHERE user_id=$1 AND friend_id=$2', [l1.id, l2.id]), 1);
   assert.equal(await q('SELECT count(*)::int n FROM mutes WHERE muter_id=$1', [l1.id]), 0);
+
+  // Then the old arrays can be dropped: report first, --drop removes them.
+  const drop = (...args) =>
+    new Promise((resolve, reject) => {
+      execFile(
+        process.execPath,
+        [path.join(__dirname, '..', 'db', 'scripts', 'dropLegacyGraphFields.js'), ...args],
+        { env: { ...process.env, MONGO_URI: ctx.mongoUri, POSTGRES_URL: ctx.postgresUrl } },
+        (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout))
+      );
+    });
+
+  const report = await drop();
+  assert.match(report, /Report only/);
+  assert.ok((await User.collection.findOne({ _id: l1._id })).following, 'report-only keeps the arrays');
+
+  await drop('--drop');
+  for (const u of [l1, l3]) {
+    const raw = await User.collection.findOne({ _id: u._id });
+    for (const f of ['followers', 'following', 'blockedUsers', 'mutedUsers', 'closeFriends']) {
+      assert.equal(raw[f], undefined, `${f} dropped`);
+    }
+  }
+  // Postgres untouched.
+  assert.equal(await q('SELECT count(*)::int n FROM follows WHERE follower_id=$1 AND following_id=$2', [l1.id, l2.id]), 1);
 });
 
 test('readiness endpoint reports both databases', async () => {

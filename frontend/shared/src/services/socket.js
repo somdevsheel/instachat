@@ -10,6 +10,7 @@ import {
   setUnreadCount,
   incrementUnreadCount,
 } from '../redux/slices/chatSlice';
+import logger from '../utils/logger';
 
 let SOCKET_URL = DEFAULT_SOCKET_URL;
 
@@ -33,7 +34,7 @@ export const initSocket = () => {
   connecting = (async () => {
     const token = await Storage.getToken();
     if (!token) {
-      console.warn('⚠️ Socket not initialized: No token');
+      logger.warn('⚠️ Socket not initialized: No token');
       connecting = null;
       return null;
     }
@@ -57,19 +58,19 @@ export const initSocket = () => {
     });
 
     s.on('connect', () => {
-      console.log('✅ Socket Connected:', s.id);
+      logger.debug('✅ Socket Connected:', s.id);
       s.emit('connected');
 
       const state = store.getState();
       const userId = state.auth.user?._id;
       if (userId) {
         s.emit('user:online', userId);
-        console.log('👤 User registered for notifications:', userId);
+        logger.debug('👤 User registered for notifications:', userId);
       }
     });
 
     s.on('disconnect', (reason) => {
-      console.log('❌ Socket Disconnected:', reason);
+      logger.debug('❌ Socket Disconnected:', reason);
     });
 
     // The server refuses an expired access token in the handshake and
@@ -85,24 +86,24 @@ export const initSocket = () => {
           if (fresh) s.connect();
         });
       }
-      console.error('❌ Socket Connection Error:', err.message);
+      logger.error('❌ Socket Connection Error:', err.message);
     });
 
     s.on('message_received', (message) => {
-      console.log('📩 Message received:', message);
+      logger.debug('📩 Message received:', message);
       // The unread count will be updated via unread_count_updated event
     });
 
     s.on('typing', (username) => {
-      console.log(`✏️ ${username} is typing...`);
+      logger.debug(`✏️ ${username} is typing...`);
     });
 
     s.on('stop_typing', () => {
-      console.log('✋ Typing stopped');
+      logger.debug('✋ Typing stopped');
     });
 
     s.on('notification:new', (notification) => {
-      console.log('🔔 New notification received:', notification);
+      logger.debug('🔔 New notification received:', notification);
 
       store.dispatch(addNotification(notification));
       showNotificationToast(notification);
@@ -110,7 +111,7 @@ export const initSocket = () => {
 
     // ✅ NEW: Listen for unread count updates
     s.on('unread_count_updated', (data) => {
-      console.log('📬 Unread count updated:', data.count);
+      logger.debug('📬 Unread count updated:', data.count);
       store.dispatch(setUnreadCount(data.count));
     });
 
@@ -170,5 +171,5 @@ export const disconnectSocket = () => {
     socket = null;
   }
   connecting = null;
-  console.log('🔌 Socket fully disconnected');
+  logger.debug('🔌 Socket fully disconnected');
 };

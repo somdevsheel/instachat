@@ -4,10 +4,19 @@ const {
   PutObjectCommand,
 } = require('@aws-sdk/client-s3');
 
-const ffmpeg = require('fluent-ffmpeg');
 const fs = require('fs');
-const path = require('path');
-const { v4: uuidv4 } = require('uuid');
+const { execFile } = require('child_process');
+const { randomUUID } = require('crypto');
+const { forEachObject, originalUpload } = require('./events');
+
+// ffmpeg-static bundles a Linux ffmpeg binary in the image (see Dockerfile).
+// Without it (local runs), use whatever ffmpeg is on PATH.
+let FFMPEG = 'ffmpeg';
+try {
+  FFMPEG = require('ffmpeg-static') || FFMPEG;
+} catch {
+  /* not installed: use PATH */
+}
 
 /* ======================================================
    AWS CLIENT
@@ -19,53 +28,29 @@ const s3 = new S3Client({
 /* ======================================================
    HANDLER
 ====================================================== */
-exports.handler = async (event) => {
-  for (const record of event.Records) {
+exports.handler = (event) =>
+  forEachObject(event, async ({ bucket, key }) => {
+    const upload = originalUpload(key);
+    // Only original post videos (not the thumbnails this writes).
+    if (!upload || upload.kind !== 'videos') return;
+
+    console.log('Processing video:', key);
+    const id = randomUUID();
+    const localVideoPath = `/tmp/${id}.mp4`;
+    const localThumbPath = `/tmp/${id}.jpg`;
+
     try {
-      const bucket = record.s3.bucket.name;
-      const key = decodeURIComponent(
-        record.s3.object.key.replace(/\+/g, ' ')
-      );
-
-      // ✅ Only process original post videos
-      if (!key.includes('/posts/videos/')) continue;
-
-      console.log('🎬 Processing video:', key);
-
-      /*
-        Expected key:
-        users/{userId}/posts/videos/{filename}.mp4
-      */
-      const parts = key.split('/');
-      const userId = parts[1];
-      const filename = path.basename(key, path.extname(key));
-
-      const localVideoPath = `/tmp/${uuidv4()}.mp4`;
-      const localThumbPath = `/tmp/${uuidv4()}.jpg`;
-
-      // Download video
       await downloadFromS3(bucket, key, localVideoPath);
-
-      // Extract thumbnail
       await extractThumbnail(localVideoPath, localThumbPath);
 
-      // Upload thumbnail
-      const thumbKey =
-        `users/${userId}/posts/videos/thumbnails/${filename}.jpg`;
-
-      const thumbBuffer = fs.readFileSync(localThumbPath);
-
-      await uploadToS3(bucket, thumbKey, thumbBuffer, 'image/jpeg');
-
-      console.log(`✅ Thumbnail uploaded: ${thumbKey}`);
-
-    } catch (err) {
-      console.error('❌ Video processing failed:', err);
+      const thumbKey = `users/${upload.userId}/posts/videos/thumbnails/${upload.name}.jpg`;
+      await uploadToS3(bucket, thumbKey, fs.readFileSync(localThumbPath), 'image/jpeg');
+      console.log(`Thumbnail uploaded: ${thumbKey}`);
+    } finally {
+      // /tmp survives between invocations of a warm container.
+      for (const p of [localVideoPath, localThumbPath]) fs.rmSync(p, { force: true });
     }
-  }
-
-  return { success: true };
-};
+  });
 
 /* ======================================================
    HELPERS
@@ -87,18 +72,27 @@ const downloadFromS3 = async (bucket, key, outputPath) => {
   });
 };
 
-const extractThumbnail = (videoPath, outputPath) =>
+const runFfmpeg = (args) =>
   new Promise((resolve, reject) => {
-    ffmpeg(videoPath)
-      .screenshots({
-        timestamps: ['1'],
-        filename: path.basename(outputPath),
-        folder: path.dirname(outputPath),
-        size: '640x?',
-      })
-      .on('end', resolve)
-      .on('error', reject);
+    execFile(FFMPEG, args, { timeout: 60000 }, (err, stdout, stderr) =>
+      err ? reject(new Error(`ffmpeg failed: ${err.message}\n${String(stderr).slice(-2000)}`)) : resolve()
+    );
   });
+
+/** One 640px-wide JPEG frame, from 1s in (or the first frame of shorter clips). */
+const extractThumbnail = async (videoPath, outputPath) => {
+  for (const at of ['1', '0']) {
+    fs.rmSync(outputPath, { force: true });
+    await runFfmpeg([
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-ss', at, '-i', videoPath,
+      '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '3',
+      outputPath,
+    ]);
+    if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) return;
+  }
+  throw new Error('ffmpeg produced no frame');
+};
 
 const uploadToS3 = async (bucket, key, buffer, contentType) => {
   const command = new PutObjectCommand({

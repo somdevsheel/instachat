@@ -1,4 +1,5 @@
 import React from 'react';
+import { logger } from '@instachat/shared';
 
 // Error boundaries must be class components — there's no hook
 // equivalent for getDerivedStateFromError/componentDidCatch. Without
@@ -15,7 +16,7 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
-    console.error('Unhandled render error:', error, info?.componentStack);
+    logger.error('Unhandled render error:', error, info?.componentStack);
   }
 
   render() {

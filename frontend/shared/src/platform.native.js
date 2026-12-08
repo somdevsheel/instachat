@@ -7,6 +7,9 @@ import Toast from 'react-native-toast-message';
 // No cookies: login returns a refresh token, kept in SecureStore.
 export const AUTH_MODE = 'refresh';
 
+// React Native's flag: true in development builds, false in release.
+export const IS_DEV = typeof __DEV__ !== 'undefined' && __DEV__;
+
 // Set EXPO_PUBLIC_API_URL / EXPO_PUBLIC_SOCKET_URL in
 // frontend/instachat/.env for local dev (e.g. http://<your-LAN-IP>:5000).
 // Builds default to production.

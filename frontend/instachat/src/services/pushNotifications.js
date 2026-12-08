@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { registerPushToken, removePushToken } from '@instachat/shared/src/api/User.api';
+import logger from '@instachat/shared/src/utils/logger';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -21,7 +22,7 @@ Notifications.setNotificationHandler({
  */
 export const registerForPushNotifications = async () => {
   if (!Device.isDevice) {
-    console.log('🔔 Push notifications require a physical device');
+    logger.debug('🔔 Push notifications require a physical device');
     return null;
   }
 
@@ -34,7 +35,7 @@ export const registerForPushNotifications = async () => {
   }
 
   if (finalStatus !== 'granted') {
-    console.log('🔔 Push notification permission denied');
+    logger.debug('🔔 Push notification permission denied');
     return null;
   }
 
@@ -50,7 +51,7 @@ export const registerForPushNotifications = async () => {
     Constants.easConfig?.projectId;
 
   if (!projectId) {
-    console.warn(
+    logger.warn(
       '🔔 No EAS projectId configured — cannot fetch an Expo push token. Run `eas init`.'
     );
     return null;
@@ -64,7 +65,7 @@ export const registerForPushNotifications = async () => {
     await registerPushToken(token);
     return token;
   } catch (err) {
-    console.error('🔔 Failed to register push token:', err.message);
+    logger.error('🔔 Failed to register push token:', err.message);
     return null;
   }
 };
@@ -74,6 +75,6 @@ export const unregisterPushNotifications = async (token) => {
   try {
     await removePushToken(token);
   } catch (err) {
-    console.error('🔔 Failed to remove push token:', err.message);
+    logger.error('🔔 Failed to remove push token:', err.message);
   }
 };

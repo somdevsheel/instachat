@@ -17,6 +17,7 @@ import { updateProfile } from '@instachat/shared/src/redux/slices/authSlice';
 import { getPresignedUploadUrl } from '@instachat/shared/src/api/Media.api';
 import colors from '../../theme/colors';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const EditProfileScreen = ({ navigation }) => {
   const dispatch = useDispatch();
@@ -61,7 +62,7 @@ const EditProfileScreen = ({ navigation }) => {
       setImageUri(result.assets[0].uri);
     }
   } catch (err) {
-    console.error('Image picker error:', err);
+    logger.error('Image picker error:', err);
     Alert.alert('Failed to pick image');
   }
 };
@@ -138,7 +139,7 @@ const EditProfileScreen = ({ navigation }) => {
         throw new Error(result.payload || 'Update failed');
       }
     } catch (err) {
-      console.error('Profile update error:', err);
+      logger.error('Profile update error:', err);
       Alert.alert('Update failed', err.message);
     } finally {
       setUploading(false);

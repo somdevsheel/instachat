@@ -104,8 +104,7 @@ test('non-follower is denied every private content endpoint', async () => {
     assert.equal(r.json.code, 'PRIVATE_ACCOUNT', `${method} ${url}`);
   }
   // Nothing was changed by the denied writes.
-  const fresh = await Post.findById(pid).lean();
-  assert.equal(fresh.likes?.length || 0, 0);
+  assert.equal(await require('../src/models/like.model').countDocuments({ target: pid }), 0);
 });
 
 test('follower can view and interact with private content', async () => {

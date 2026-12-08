@@ -22,6 +22,7 @@ import { TERMS_URL, PRIVACY_URL } from '../../constants/legal';
 import { useDispatch } from 'react-redux';
 import api from '@instachat/shared/src/services/api';
 import { logout } from '@instachat/shared/src/redux/slices/authSlice';
+import logger from '@instachat/shared/src/utils/logger';
 
 /* =========================
    HELPER: Format Date
@@ -102,7 +103,7 @@ const LoginActivityModal = ({ visible, onClose }) => {
         setSessions(res.data);
       }
     } catch (err) {
-      console.error('Fetch login activity error:', err);
+      logger.error('Fetch login activity error:', err);
     } finally {
       setLoading(false);
     }

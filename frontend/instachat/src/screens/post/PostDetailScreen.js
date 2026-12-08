@@ -20,6 +20,7 @@ import FeedPost from '../../components/organisms/FeedPost';
 import { getPostById } from '@instachat/shared/src/api/Posts.api';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
 import { ROUTES } from '../../navigation/routes.constants';
+import logger from '@instachat/shared/src/utils/logger';
 
 const HEADER_HEIGHT = 50;
 
@@ -48,7 +49,7 @@ const PostDetailScreen = ({ route, navigation }) => {
         setError('Post not found');
       }
     } catch (err) {
-      console.error('Error fetching post:', err);
+      logger.error('Error fetching post:', err);
       setError(
         (err?.response?.data?.code === 'PRIVATE_ACCOUNT'
           ? 'This account is private. Follow them to see their posts.'

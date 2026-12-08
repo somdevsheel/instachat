@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import api from '@instachat/shared/src/services/api';
 import { getOrCreateKeyPair, getIdentityPublicKey } from './crypto/keyGeneration';
+import logger from '@instachat/shared/src/utils/logger';
 
 const DEVICE_ID_KEY = 'device_id';
 const MIGRATION_DONE_KEY = 'device_id_migration_v2';
@@ -35,46 +36,46 @@ export const migrateDeviceId = async () => {
     // Check if migration already done
     const migrationDone = await AsyncStorage.getItem(MIGRATION_DONE_KEY);
     if (migrationDone === 'true') {
-      console.log('✅ Device ID migration already completed');
+      logger.debug('✅ Device ID migration already completed');
       return;
     }
 
-    console.log('🔄 Starting device ID migration...');
+    logger.debug('🔄 Starting device ID migration...');
 
     // Check both storage locations
     const asyncId = await AsyncStorage.getItem(DEVICE_ID_KEY);
     const secureId = await SecureStore.getItemAsync(DEVICE_ID_KEY);
 
-    console.log('📊 Current state:');
-    console.log('   AsyncStorage ID:', asyncId || '(none)');
-    console.log('   SecureStore ID:', secureId || '(none)');
+    logger.debug('📊 Current state:');
+    logger.debug('   AsyncStorage ID:', asyncId || '(none)');
+    logger.debug('   SecureStore ID:', secureId || '(none)');
 
     let finalDeviceId;
 
     if (secureId && secureId.length === 36) {
       // SecureStore has valid UUID - use it
       finalDeviceId = secureId;
-      console.log('✅ Using existing SecureStore ID');
+      logger.debug('✅ Using existing SecureStore ID');
     } else if (asyncId && asyncId.length === 36) {
       // AsyncStorage has valid UUID - migrate it
       finalDeviceId = asyncId;
       await SecureStore.setItemAsync(DEVICE_ID_KEY, finalDeviceId);
-      console.log('✅ Migrated AsyncStorage ID to SecureStore');
+      logger.debug('✅ Migrated AsyncStorage ID to SecureStore');
     } else {
       // No valid ID - generate new one
       finalDeviceId = generateUUID();
       await SecureStore.setItemAsync(DEVICE_ID_KEY, finalDeviceId);
-      console.log('✅ Generated new device ID:', finalDeviceId);
+      logger.debug('✅ Generated new device ID:', finalDeviceId);
     }
 
     // Clean up AsyncStorage (optional, for consistency)
     if (asyncId) {
       await AsyncStorage.removeItem(DEVICE_ID_KEY);
-      console.log('🧹 Cleaned up AsyncStorage');
+      logger.debug('🧹 Cleaned up AsyncStorage');
     }
 
     // Re-register device with server
-    console.log('📤 Re-registering device with server...');
+    logger.debug('📤 Re-registering device with server...');
     
     await getOrCreateKeyPair();
     const publicKey = await getIdentityPublicKey();
@@ -84,15 +85,15 @@ export const migrateDeviceId = async () => {
       deviceId: finalDeviceId,
     });
 
-    console.log('✅ Device re-registered successfully');
+    logger.debug('✅ Device re-registered successfully');
 
     // Mark migration as done
     await AsyncStorage.setItem(MIGRATION_DONE_KEY, 'true');
-    console.log('✅ Migration complete!');
+    logger.debug('✅ Migration complete!');
 
     return finalDeviceId;
   } catch (error) {
-    console.error('❌ Migration failed:', error.message);
+    logger.error('❌ Migration failed:', error.message);
     throw error;
   }
 };
@@ -104,15 +105,15 @@ export const debugDeviceIds = async () => {
   const asyncId = await AsyncStorage.getItem(DEVICE_ID_KEY);
   const secureId = await SecureStore.getItemAsync(DEVICE_ID_KEY);
   
-  console.log('═══════════════════════════════════');
-  console.log('🔍 DEVICE ID DEBUG INFO');
-  console.log('═══════════════════════════════════');
-  console.log('AsyncStorage:', asyncId || '(empty)');
-  console.log('  Length:', asyncId?.length || 0);
-  console.log('SecureStore:', secureId || '(empty)');
-  console.log('  Length:', secureId?.length || 0);
-  console.log('Match:', asyncId === secureId ? '✅ YES' : '❌ NO');
-  console.log('═══════════════════════════════════');
+  logger.debug('═══════════════════════════════════');
+  logger.debug('🔍 DEVICE ID DEBUG INFO');
+  logger.debug('═══════════════════════════════════');
+  logger.debug('AsyncStorage:', asyncId || '(empty)');
+  logger.debug('  Length:', asyncId?.length || 0);
+  logger.debug('SecureStore:', secureId || '(empty)');
+  logger.debug('  Length:', secureId?.length || 0);
+  logger.debug('Match:', asyncId === secureId ? '✅ YES' : '❌ NO');
+  logger.debug('═══════════════════════════════════');
   
   return { asyncId, secureId };
 };
@@ -122,7 +123,7 @@ export const debugDeviceIds = async () => {
  * This will make ALL old messages unreadable!
  */
 export const forceResetDeviceId = async () => {
-  console.warn('⚠️ FORCE RESETTING DEVICE ID - OLD MESSAGES WILL BE UNREADABLE!');
+  logger.warn('⚠️ FORCE RESETTING DEVICE ID - OLD MESSAGES WILL BE UNREADABLE!');
   
   const newId = generateUUID();
   
@@ -130,7 +131,7 @@ export const forceResetDeviceId = async () => {
   await SecureStore.setItemAsync(DEVICE_ID_KEY, newId);
   await AsyncStorage.removeItem(MIGRATION_DONE_KEY);
   
-  console.log('🔑 New device ID:', newId);
+  logger.debug('🔑 New device ID:', newId);
   
   return newId;
 };

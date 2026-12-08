@@ -1,0 +1,9 @@
+node_modules
+dist
+build
+coverage
+.expo
+frontend/instachat/android
+frontend/instachat/ios
+package-lock.json
+*.md

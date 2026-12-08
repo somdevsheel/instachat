@@ -22,6 +22,7 @@ import usePullToRefresh from '../../hooks/usePullToRefresh';
 import colors, { gradients } from '../../theme/colors';
 import PostGridTile from '../../components/molecules/PostGridTile';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const { width } = Dimensions.get('window');
 const IMAGE_SIZE = (width - 4) / 3;
@@ -52,7 +53,7 @@ const UserProfileScreen = ({ route, navigation }) => {
       setCanMessage(data.canMessage === true || data.isFollowing === true);
       setFollowersCount(data.followersCount || 0);
     } catch (err) {
-      console.error('Profile error:', err);
+      logger.error('Profile error:', err);
     } finally {
       setLoading(false);
     }
@@ -89,7 +90,7 @@ const UserProfileScreen = ({ route, navigation }) => {
         const res = await api.post(`/users/follow/${profileUser._id}`);
         setIsRequested(res.data.requested === true);
       } catch (err) {
-        console.error('Follow request error:', err);
+        logger.error('Follow request error:', err);
         setIsRequested(wasRequested);
       }
       return;
@@ -117,7 +118,7 @@ const UserProfileScreen = ({ route, navigation }) => {
         fetchProfile();
       }
     } catch (err) {
-      console.error('Follow error:', err);
+      logger.error('Follow error:', err);
       // Rollback on error
       setIsFollowing(wasFollowing);
       setFollowersCount(prev => wasFollowing ? prev + 1 : prev - 1);
@@ -146,7 +147,7 @@ const UserProfileScreen = ({ route, navigation }) => {
         profilePicture: profileUser.profilePicture,
       });
     } catch (err) {
-      console.error('Message error:', err);
+      logger.error('Message error:', err);
     }
   };
 

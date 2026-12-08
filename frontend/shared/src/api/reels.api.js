@@ -1,4 +1,5 @@
 import api from '../services/api';
+import logger from '../utils/logger';
 
 /**
  * ======================================================
@@ -24,7 +25,7 @@ export const getReelPresignedUrl = async (mimeType, fileSizeMB) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ getReelPresignedUrl error:', err?.response?.data || err.message);
+    logger.error('❌ getReelPresignedUrl error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -51,7 +52,7 @@ export const uploadVideoToS3 = async (uploadUrl, videoUri, mimeType) => {
 
     return true;
   } catch (err) {
-    console.error('❌ uploadVideoToS3 error:', err.message);
+    logger.error('❌ uploadVideoToS3 error:', err.message);
     throw err;
   }
 };
@@ -73,7 +74,7 @@ export const createReel = async (payload) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ createReel error:', err?.response?.data || err.message);
+    logger.error('❌ createReel error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -81,9 +82,12 @@ export const createReel = async (payload) => {
 /* ======================================================
    GET REELS FEED
 ====================================================== */
-export const getReelsFeed = async (page = 1, limit = 10) => {
+/** One page of the reels feed; pass the previous page's nextCursor as `before`. */
+export const getReelsFeed = async ({ before, limit = 10 } = {}) => {
   try {
-    const res = await api.get(`/reels/feed?page=${page}&limit=${limit}`);
+    const res = await api.get('/reels/feed', {
+      params: { limit, ...(before ? { before } : {}) },
+    });
 
     if (!res?.data?.success) {
       throw new Error('Failed to fetch reels');
@@ -91,7 +95,7 @@ export const getReelsFeed = async (page = 1, limit = 10) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ getReelsFeed error:', err?.response?.data || err.message);
+    logger.error('❌ getReelsFeed error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -111,7 +115,7 @@ export const getReelById = async (reelId) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ getReelById error:', err?.response?.data || err.message);
+    logger.error('❌ getReelById error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -131,7 +135,7 @@ export const getUserReels = async (userId) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ getUserReels error:', err?.response?.data || err.message);
+    logger.error('❌ getUserReels error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -151,7 +155,7 @@ export const likeReel = async (reelId) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ likeReel error:', err?.response?.data || err.message);
+    logger.error('❌ likeReel error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -167,7 +171,7 @@ export const incrementReelView = async (reelId) => {
 
     return res?.data || { success: true };
   } catch (err) {
-    console.warn('⚠️ incrementReelView error:', err.message);
+    logger.warn('⚠️ incrementReelView error:', err.message);
     return { success: false };
   }
 };
@@ -187,7 +191,7 @@ export const toggleSaveReel = async (reelId) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ toggleSaveReel error:', err?.response?.data || err.message);
+    logger.error('❌ toggleSaveReel error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -205,7 +209,7 @@ export const getSavedReels = async () => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ getSavedReels error:', err?.response?.data || err.message);
+    logger.error('❌ getSavedReels error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -225,7 +229,7 @@ export const repostReel = async (reelId) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ repostReel error:', err?.response?.data || err.message);
+    logger.error('❌ repostReel error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -245,7 +249,7 @@ export const deleteReel = async (reelId) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ deleteReel error:', err?.response?.data || err.message);
+    logger.error('❌ deleteReel error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -265,7 +269,7 @@ export const getReelComments = async (reelId) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ getReelComments error:', err?.response?.data || err.message);
+    logger.error('❌ getReelComments error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -289,7 +293,7 @@ export const addReelComment = async (reelId, text) => {
 
     return res.data;
   } catch (err) {
-    console.error('❌ addReelComment error:', err?.response?.data || err.message);
+    logger.error('❌ addReelComment error:', err?.response?.data || err.message);
     throw err;
   }
 };
@@ -327,7 +331,7 @@ export const uploadReelWithPresign = async (
 
     return reelRes;
   } catch (err) {
-    console.error('❌ uploadReelWithPresign error:', err.message);
+    logger.error('❌ uploadReelWithPresign error:', err.message);
     throw err;
   }
 };

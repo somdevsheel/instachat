@@ -8,6 +8,7 @@ const Post = require('../models/Post');
 const Comment = require('../models/Comment');
 const mongoose = require('mongoose');
 const access = require('../services/access.service');
+const engagement = require('../services/engagement.service');
 const { assertRepostable } = access;
 const { verifyUploadedMedia } = require('../utils/verifyUpload');
 const logger = require('../utils/logger');
@@ -512,19 +513,11 @@ exports.toggleSavePost = catchAsync(async (req, res) => {
     return res.status(404).json({ success: false, message: 'Post not found' });
   }
 
-  const user = await User.findById(userId).select('savedPosts');
-  const alreadySaved = user.savedPosts.some((id) => id.toString() === postId);
-
-  if (alreadySaved) {
-    user.savedPosts.pull(postId);
-  } else {
-    user.savedPosts.push(postId);
-  }
-  await user.save();
+  const { saved } = await engagement.toggleSave('Post', postId, userId);
 
   res.status(200).json({
     success: true,
-    data: { saved: !alreadySaved },
+    data: { saved },
   });
 });
 
@@ -562,18 +555,20 @@ exports.sharePost = catchAsync(async (req, res) => {
  * ======================================================
  */
 exports.getSavedPosts = catchAsync(async (req, res) => {
-  const user = await User.findById(req.user.id).select('savedPosts');
+  const ids = await engagement.savedIds(req.user.id, 'Post');
 
   // Saved posts from accounts that later went private / blocked me
   // drop out of the list.
   const hidden = await access.getHiddenAuthorIds(req.user.id);
+  const found = await Post.find({ _id: { $in: ids }, user: { $nin: hidden } })
+    .select(postService.HIDDEN_FIELDS)
+    .populate('user', 'username name profilePicture')
+    .populate(postService.REPOST_POPULATE)
+    .lean();
+  // Most recently saved first.
+  const byId = new Map(found.map((p) => [p._id.toString(), p]));
   const posts = access.redactHiddenReposts(
-    await Post.find({ _id: { $in: user.savedPosts }, user: { $nin: hidden } })
-      .select(postService.HIDDEN_FIELDS)
-      .populate('user', 'username name profilePicture')
-      .populate(postService.REPOST_POPULATE)
-      .sort({ createdAt: -1 })
-      .lean(),
+    ids.map((id) => byId.get(id.toString())).filter(Boolean),
     hidden
   );
   const flagged = (await postService.withLikeFlags(posts, req.user.id)).map((p) => ({

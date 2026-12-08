@@ -1,5 +1,6 @@
 const Reel = require('../models/Reel'); // Ensure you have src/models/Reel.js
 const User = require('../models/user.model');
+const engagement = require('./engagement.service');
 
 /**
  * Create a reel
@@ -43,17 +44,7 @@ const toggleSaveReel = async (reelId, userId) => {
   const exists = await Reel.exists({ _id: reelId });
   if (!exists) return null;
 
-  const user = await User.findById(userId).select('savedReels');
-  const alreadySaved = user.savedReels.some((id) => id.toString() === reelId);
-
-  if (alreadySaved) {
-    user.savedReels.pull(reelId);
-  } else {
-    user.savedReels.push(reelId);
-  }
-  await user.save();
-
-  return { saved: !alreadySaved };
+  return engagement.toggleSave('Reel', reelId, userId);
 };
 
 /**
@@ -61,11 +52,14 @@ const toggleSaveReel = async (reelId, userId) => {
  * @param {ObjectId} userId
  */
 const getSavedReels = async (userId) => {
-  const user = await User.findById(userId).select('savedReels');
-  return Reel.find({ _id: { $in: user.savedReels } })
+  const ids = await engagement.savedIds(userId, 'Reel');
+  const reels = await Reel.find({ _id: { $in: ids } })
+    .select('-likes -comments')
     .populate('user', 'username name profilePicture')
-    .sort({ createdAt: -1 })
     .lean();
+  // Most recently saved first.
+  const byId = new Map(reels.map((r) => [r._id.toString(), r]));
+  return ids.map((id) => byId.get(id.toString())).filter(Boolean);
 };
 
 /**
@@ -106,6 +100,7 @@ const getUserReelsWithReposts = async (targetUserId, currentUserId) => {
       user: targetUserId,
       $or: [{ isActive: true }, { isActive: { $exists: false } }],
     })
+      .select('-likes -comments')
       .populate('user', 'username profilePicture')
       .sort({ createdAt: -1 })
       .lean(),
@@ -120,6 +115,7 @@ const getUserReelsWithReposts = async (targetUserId, currentUserId) => {
 
   const repostedReels = repostIds.length
     ? await Reel.find({ _id: { $in: repostIds } })
+        .select('-likes -comments')
         .populate('user', 'username profilePicture')
         .lean()
     : [];

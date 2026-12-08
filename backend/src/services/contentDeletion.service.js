@@ -4,6 +4,7 @@ const Story = require('../models/Story');
 const Comment = require('../models/Comment');
 const User = require('../models/user.model');
 const Notification = require('../models/notification.model');
+const engagement = require('./engagement.service');
 const { urlToKey, derivedKeys, collectMediaKeys, deleteS3Keys } = require('../utils/s3Media');
 
 /**
@@ -20,12 +21,13 @@ const deletePost = async (postId) => {
   const post = await Post.findById(postId).select('media repostOf').lean();
   if (!post) return false;
 
+  const repostIds = await Post.find({ repostOf: post._id }).distinct('_id');
   await Promise.all([
     Post.deleteOne({ _id: post._id }),
     Comment.deleteMany({ post: post._id }),
     Post.deleteMany({ repostOf: post._id }),
     Notification.deleteMany({ post: post._id }),
-    User.updateMany({ savedPosts: post._id }, { $pull: { savedPosts: post._id } }),
+    engagement.removeForTargets([post._id, ...repostIds]),
   ]);
 
   // Reposts have no media of their own.
@@ -38,13 +40,15 @@ const deleteReel = async (reelId) => {
   const reel = await Reel.findById(reelId).select('+videoKey').lean();
   if (!reel) return false;
 
+  const repostIds = await Post.find({ repostOf: reel._id }).distinct('_id');
   await Promise.all([
     Reel.deleteOne({ _id: reel._id }),
     Comment.deleteMany({ reel: reel._id }),
     Post.deleteMany({ repostOf: reel._id }),
+    engagement.removeForTargets([reel._id, ...repostIds]),
     User.updateMany(
-      { $or: [{ savedReels: reel._id }, { 'repostedReels.reel': reel._id }] },
-      { $pull: { savedReels: reel._id, repostedReels: { reel: reel._id } } }
+      { 'repostedReels.reel': reel._id },
+      { $pull: { repostedReels: { reel: reel._id } } }
     ),
   ]);
 

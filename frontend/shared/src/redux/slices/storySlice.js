@@ -1,6 +1,7 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getStoryFeed } from '../../api/Story.api';
+import logger from '../../utils/logger';
 
 const VIEWED_STORIES_KEY = '@instachat_viewed_stories';
 
@@ -12,7 +13,7 @@ export const fetchStories = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const res = await getStoryFeed();
-      console.log('📊 Story feed response:', res);
+      logger.debug('📊 Story feed response:', res);
 
       if (!res || !res.data) {
         return [];
@@ -20,7 +21,7 @@ export const fetchStories = createAsyncThunk(
 
       return res.data;
     } catch (err) {
-      console.error('❌ Fetch stories error:', err);
+      logger.error('❌ Fetch stories error:', err);
       return rejectWithValue(
         err?.response?.data?.message || 'Failed to load stories'
       );

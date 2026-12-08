@@ -39,6 +39,7 @@ export {
 
 export {
   fetchReels,
+  fetchMoreReels,
   toggleReelLike,
   trackReelView,
   deleteReel as deleteReelThunk,
@@ -72,6 +73,7 @@ export {
 
 export { default as Storage } from './utils/storage';
 export { default as feedEvents } from './utils/feedEvents';
+export { default as logger, setErrorReporter } from './utils/logger';
 
 export { default as colors } from './theme/colors';
 

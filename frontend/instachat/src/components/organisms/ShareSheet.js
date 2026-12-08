@@ -15,6 +15,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import api from '@instachat/shared/src/services/api';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -84,7 +85,7 @@ export default function ShareSheet({
         setUsers(chatUsers);
         setFiltered(chatUsers);
       } catch (err) {
-        console.error('ShareSheet load error:', err);
+        logger.error('ShareSheet load error:', err);
       } finally {
         setLoading(false);
       }
@@ -148,7 +149,7 @@ export default function ShareSheet({
 
         setSent((prev) => ({ ...prev, [user._id]: true }));
       } catch (err) {
-        console.error('Share error:', err);
+        logger.error('Share error:', err);
         Alert.alert('Error', 'Failed to send. Try again.');
       } finally {
         setSending((prev) => ({ ...prev, [user._id]: false }));

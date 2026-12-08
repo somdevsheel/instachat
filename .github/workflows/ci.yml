@@ -91,3 +91,47 @@ jobs:
       - run: npm run build
         env:
           VITE_CDN_URL: https://cdn.example.com
+
+  lint:
+    name: Lint + frontend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # Root install brings ESLint, Prettier, Vitest and the web/shared
+      # workspaces. Lint covers every app (backend, web, shared, mobile,
+      # admin); only errors fail the job.
+      - run: npm ci
+      - run: npm run lint
+      - name: Frontend unit tests (shared Redux slices, login flow)
+        run: npm run test:frontend
+
+  mobile:
+    name: Mobile bundle (Android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/instachat/package-lock.json
+      # The app bundles @instachat/shared from frontend/shared, whose
+      # dependencies come from the root install.
+      - run: npm ci
+      - run: npm ci
+        working-directory: frontend/instachat
+      - name: Bundle the JavaScript (catches import and syntax errors)
+        run: npx expo export --platform android --output-dir /tmp/expo-export
+        working-directory: frontend/instachat
+        env:
+          EXPO_PUBLIC_API_URL: https://api.example.com/api/v1
+          EXPO_PUBLIC_SOCKET_URL: https://api.example.com
+          EXPO_PUBLIC_WEB_URL: https://app.example.com

@@ -11,11 +11,24 @@ import {
  * FETCH REELS FEED
  * ======================================================
  */
+const PAGE_SIZE = 10;
+
+const normalizeReel = (reel) => ({
+  ...reel,
+  isLiked: reel.isLiked ?? false,
+  likesCount: reel.likesCount ?? 0,
+  user: {
+    ...reel.user,
+    isFollowing: reel.user?.isFollowing ?? false,
+  },
+});
+
+/** First page (initial load, pull to refresh). Args are ignored. */
 export const fetchReels = createAsyncThunk(
   'reels/fetchReels',
-  async ({ page = 1, limit = 10 } = {}, { rejectWithValue }) => {
+  async (_arg, { rejectWithValue }) => {
     try {
-      const res = await getReelsFeed(page, limit);
+      const res = await getReelsFeed({ limit: PAGE_SIZE });
 
       if (!res?.success) {
         throw new Error('Invalid reels response');
@@ -23,14 +36,42 @@ export const fetchReels = createAsyncThunk(
 
       return {
         reels: res.data || [],
-        pagination: res.pagination,
-        page,
+        nextCursor: res.nextCursor ?? null,
+        hasMore: !!res.hasMore,
       };
     } catch (err) {
       return rejectWithValue(
         err?.response?.data?.message || 'Failed to load reels'
       );
     }
+  }
+);
+
+/** Next page, older than the last reel loaded. No-op when there isn't one. */
+export const fetchMoreReels = createAsyncThunk(
+  'reels/fetchMoreReels',
+  async (_, { getState, rejectWithValue }) => {
+    try {
+      const res = await getReelsFeed({ before: getState().reels.nextCursor, limit: PAGE_SIZE });
+      if (!res?.success) {
+        throw new Error('Invalid reels response');
+      }
+      return {
+        reels: res.data || [],
+        nextCursor: res.nextCursor ?? null,
+        hasMore: !!res.hasMore,
+      };
+    } catch (err) {
+      return rejectWithValue(
+        err?.response?.data?.message || 'Failed to load more reels'
+      );
+    }
+  },
+  {
+    condition: (_, { getState }) => {
+      const { loading, loadingMore, hasMore, nextCursor } = getState().reels;
+      return !loading && !loadingMore && hasMore && !!nextCursor;
+    },
   }
 );
 
@@ -129,14 +170,11 @@ const reelSlice = createSlice({
   initialState: {
     reels: [],
     loading: false,
-    refreshing: false,
     error: null,
     currentIndex: 0,
-    pagination: {
-      page: 1,
-      totalPages: 1,
-      totalReels: 0,
-    },
+    loadingMore: false,
+    nextCursor: null,
+    hasMore: false,
   },
 
   reducers: {
@@ -145,7 +183,9 @@ const reelSlice = createSlice({
       state.loading = false;
       state.error = null;
       state.currentIndex = 0;
-      state.pagination = { page: 1, totalPages: 1, totalReels: 0 };
+      state.loadingMore = false;
+      state.nextCursor = null;
+      state.hasMore = false;
     },
 
     setCurrentIndex: (state, action) => {
@@ -192,59 +232,40 @@ const reelSlice = createSlice({
   extraReducers: (builder) => {
     builder
       /* ================= FETCH REELS ================= */
-      .addCase(fetchReels.pending, (state, action) => {
-        const page = action.meta.arg?.page || 1;
-        if (page === 1) {
-          state.loading = true;
-        } else {
-          state.refreshing = true;
-        }
+      .addCase(fetchReels.pending, (state) => {
+        state.loading = true;
         state.error = null;
       })
 
       .addCase(fetchReels.fulfilled, (state, action) => {
         state.loading = false;
-        state.refreshing = false;
-
-        const { reels, pagination, page } = action.payload;
-
-        if (page === 1) {
-          // Fresh load or pull to refresh
-          state.reels = reels.map((reel) => ({
-            ...reel,
-            isLiked: reel.isLiked ?? false,
-            likesCount: reel.likesCount ?? 0,
-            // Ensure user follow status is preserved
-            user: {
-              ...reel.user,
-              isFollowing: reel.user?.isFollowing ?? false,
-            },
-          }));
-        } else {
-          // Load more - append
-          const newReels = reels.map((reel) => ({
-            ...reel,
-            isLiked: reel.isLiked ?? false,
-            likesCount: reel.likesCount ?? 0,
-            user: {
-              ...reel.user,
-              isFollowing: reel.user?.isFollowing ?? false,
-            },
-          }));
-          
-          // Avoid duplicates
-          const existingIds = new Set(state.reels.map((r) => r._id));
-          const uniqueNew = newReels.filter((r) => !existingIds.has(r._id));
-          state.reels = [...state.reels, ...uniqueNew];
-        }
-
-        state.pagination = pagination;
+        state.reels = action.payload.reels.map(normalizeReel);
+        state.nextCursor = action.payload.nextCursor;
+        state.hasMore = action.payload.hasMore;
       })
 
       .addCase(fetchReels.rejected, (state, action) => {
         state.loading = false;
-        state.refreshing = false;
         state.error = action.payload;
+      })
+
+      .addCase(fetchMoreReels.pending, (state) => {
+        state.loadingMore = true;
+      })
+
+      .addCase(fetchMoreReels.fulfilled, (state, action) => {
+        state.loadingMore = false;
+        // A reel can already be in the list (e.g. one pinned to the front
+        // after opening it from a profile); don't show it twice.
+        const existingIds = new Set(state.reels.map((r) => r._id));
+        const fresh = action.payload.reels.map(normalizeReel).filter((r) => !existingIds.has(r._id));
+        state.reels.push(...fresh);
+        state.nextCursor = action.payload.nextCursor;
+        state.hasMore = action.payload.hasMore;
+      })
+
+      .addCase(fetchMoreReels.rejected, (state) => {
+        state.loadingMore = false;
       })
 
       /* ================= LIKE REEL ================= */

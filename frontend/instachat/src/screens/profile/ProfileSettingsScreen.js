@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import { logout } from '@instachat/shared/src/redux/slices/authSlice';
 import { ROUTES } from '../../navigation/routes.constants';
 import { disconnectSocket } from '@instachat/shared/src/services/socket';
@@ -71,7 +71,6 @@ const Row = ({ label, onPress, danger, theme }) => (
 
 const ProfileSettingsScreen = ({ navigation }) => {
   const dispatch = useDispatch();
-  const customization = useSelector(state => state.customization);
 
   const [showCustomization, setShowCustomization] = useState(false);
   const [currentTheme, setCurrentTheme] = useState('night');

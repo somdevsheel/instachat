@@ -24,14 +24,14 @@ const TRANSPARENT = ['transparent', 'transparent'];
  * - your story → plus badge if empty
  */
 const StoryItem = ({ item, onPress }) => {
-  if (!item) return null;
-
+  // Hooks must run on every render, so read with defaults and bail out
+  // after them.
   const {
     user = {},
     isMe = false,
     hasStory = false,
     stories = [],
-  } = item;
+  } = item || {};
 
   const avatar = avatarSource(user.profilePicture);
 
@@ -44,6 +44,8 @@ const StoryItem = ({ item, onPress }) => {
       story => story.isSeen === true
     );
   }, [hasStory, isMe, stories]);
+
+  if (!item) return null;
 
   const ringColors = hasStory && !isSeen ? gradients.storyRing : TRANSPARENT;
   const ringBg = !hasStory ? colors.surfaceRaised : isSeen ? colors.borderSoft : 'transparent';

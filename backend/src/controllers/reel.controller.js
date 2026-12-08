@@ -1,15 +1,18 @@
 const crypto = require('crypto');
 const getPagination = require('../utils/pagination');
+const { encodeCursor, decodeCursor, olderThan } = require('../utils/cursor');
 const { PutObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const s3Client = require('../config/s3Client');
 const catchAsync = require('../utils/catchAsync');
 
 const Reel = require('../models/Reel');
+const Comment = require('../models/Comment');
 const User = require('../models/user.model'); // ⭐ Use User model instead
 const reelService = require('../services/reel.service');
 const graph = require('../services/graph.service');
 const access = require('../services/access.service');
+const engagement = require('../services/engagement.service');
 const contentDeletion = require('../services/contentDeletion.service');
 const mongoose = require('mongoose');
 const notificationService = require('../services/notification.service');
@@ -178,32 +181,39 @@ exports.getReels = catchAsync(async (req, res) => {
   const userId = req.user.id;
   const { page, limit, skip } = getPagination(req.query, { defaultLimit: 10, maxLimit: 30 });
 
-  logger.debug('🎬 Fetching reels feed:', { userId, page, limit });
+  // Paging: `before` (cursor from the previous page) is the current way.
+  // App versions already installed send ?page=N instead; that path is kept,
+  // including its `pagination` block, until those versions are gone.
+  const cursor = decodeCursor(req.query.before);
+  const legacyPaging = !cursor && req.query.page !== undefined;
 
   // Blocked, private-not-followed and muted authors stay out of the feed.
   const hidden = await access.getFeedExcludedAuthorIds(userId);
-  const reels = await Reel.find({
-    $or: [
-      { isActive: true },
-      { isActive: { $exists: false } }
-    ],
+  const baseFilter = {
+    isActive: { $ne: false },
     ...(hidden.length ? { user: { $nin: hidden } } : {}),
-  })
+  };
+  const filter = cursor ? { $and: [baseFilter, olderThan(cursor)] } : baseFilter;
+
+  let query = Reel.find(filter)
+    .select('-likes -comments')
     .populate('user', 'username profilePicture')
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limit)
-    .lean();
+    .sort({ createdAt: -1, _id: -1 });
+  // One extra row tells us whether there is another page.
+  query = legacyPaging ? query.skip(skip).limit(limit) : query.limit(limit + 1);
+  const rows = await query.lean();
 
-  logger.debug('🎬 Found reels:', reels.length);
+  const hasMore = legacyPaging ? undefined : rows.length > limit;
+  const reels = legacyPaging ? rows : rows.slice(0, limit);
 
-  // ⭐ Get current user's following list
-  const [currentUser, followingIds] = await Promise.all([
-    User.findById(userId).select('savedReels repostedReels').lean(),
+  const reelIds = reels.map((r) => r._id);
+  const [currentUser, followingIds, likedSet, savedReelsSet] = await Promise.all([
+    User.findById(userId).select('repostedReels').lean(),
     graph.getFollowingIds(userId),
+    engagement.likedIdSet(reelIds, userId),
+    engagement.savedIdSet(reelIds, userId),
   ]);
   const followingIdsSet = new Set(followingIds);
-  const savedReelsSet = new Set((currentUser?.savedReels || []).map((id) => id.toString()));
   const repostedReelsSet = new Set(
     (currentUser?.repostedReels || []).map((entry) => entry.reel.toString())
   );
@@ -223,8 +233,7 @@ exports.getReels = catchAsync(async (req, res) => {
     const fixedUrl = getProperVideoUrl(reel);
     const { videoKey, ...reelWithoutKey } = reel;
 
-    // Check if user liked this reel
-    const isLiked = reel.likes?.some((id) => id.toString() === userId.toString());
+    const isLiked = likedSet.has(reel._id.toString());
 
     // Check if user saved this reel
     const isSaved = savedReelsSet.has(reel._id.toString());
@@ -250,33 +259,20 @@ exports.getReels = catchAsync(async (req, res) => {
     };
   });
 
-  const totalReels = await Reel.countDocuments({ 
-    $or: [
-      { isActive: true },
-      { isActive: { $exists: false } }
-    ]
-  });
-
-  logger.debug('🎬 Returning reels:', {
-    count: reelsWithStatus.length,
-    totalReels,
-    firstReel: reelsWithStatus[0] ? {
-      id: reelsWithStatus[0]._id,
-      videoUrl: reelsWithStatus[0].videoUrl,
-      user: reelsWithStatus[0].user?.username,
-      isFollowing: reelsWithStatus[0].user?.isFollowing
-    } : null,
-  });
+  if (legacyPaging) {
+    const totalReels = await Reel.countDocuments(baseFilter);
+    return res.status(200).json({
+      success: true,
+      data: reelsWithStatus,
+      pagination: { page, limit, totalPages: Math.ceil(totalReels / limit), totalReels },
+    });
+  }
 
   res.status(200).json({
     success: true,
     data: reelsWithStatus,
-    pagination: {
-      page,
-      limit,
-      totalPages: Math.ceil(totalReels / limit),
-      totalReels,
-    },
+    nextCursor: hasMore ? encodeCursor(reels[reels.length - 1]) : null,
+    hasMore,
   });
 });
 
@@ -290,6 +286,7 @@ exports.getReel = catchAsync(async (req, res) => {
   const userId = req.user.id;
   await access.loadViewable(Reel, req.params.reelId, userId);
   const reel = await Reel.findById(req.params.reelId)
+    .select('-likes -comments')
     .populate('user', 'username profilePicture')
     .lean();
 
@@ -307,8 +304,7 @@ exports.getReel = catchAsync(async (req, res) => {
     }
   }
 
-  // Add isLiked flag
-  reel.isLiked = reel.likes?.some((id) => id.toString() === userId.toString());
+  reel.isLiked = (await engagement.likedIdSet([reel._id], userId)).size > 0;
 
   // ⭐ Add isFollowing flag using User model
   if (reel.user && reel.user._id && reel.user._id.toString() !== userId.toString()) {
@@ -359,6 +355,11 @@ exports.getUserReels = catchAsync(async (req, res) => {
     isFollowingUser = await graph.isFollowing(currentUserId, targetUserId);
   }
 
+  const likedSet = await engagement.likedIdSet(
+    [...ownReels, ...repostedReels].map((r) => r._id),
+    currentUserId
+  );
+
   const decorate = (reel) => {
     let fixedVideoUrl = reel.videoUrl;
     if (!reel.videoUrl || reel.videoUrl.startsWith('undefined') || reel.videoUrl.includes('.s3.')) {
@@ -370,7 +371,7 @@ exports.getUserReels = catchAsync(async (req, res) => {
     return {
       ...reel,
       videoUrl: fixedVideoUrl,
-      isLiked: reel.likes?.some((id) => id.toString() === currentUserId.toString()),
+      isLiked: likedSet.has(reel._id.toString()),
       user: {
         ...reel.user,
         isFollowing: isFollowingUser, // ⭐ Add isFollowing
@@ -401,69 +402,32 @@ exports.toggleLike = catchAsync(async (req, res) => {
   const userId = req.user.id;
 
   const target = await access.loadViewable(Reel, reelId, userId);
-  const reel = await Reel.findById(reelId);
-
-  if (!reel) {
+  const result = await engagement.toggleLike(Reel, reelId, userId);
+  if (!result) {
     return res.status(404).json({
       success: false,
       message: 'Reel not found',
     });
   }
 
-  const isLiked = reel.likes.includes(userId);
+  const io = req.app.get('io');
+  access.emitForOwner(io, target.user, 'reel_like_updated', {
+    reelId,
+    userId,
+    ...result,
+  });
 
-  if (isLiked) {
-    await Reel.findByIdAndUpdate(reelId, {
-      $pull: { likes: userId },
-      $inc: { likesCount: -1 },
-    });
-
-    access.emitForOwner(req.app.get('io'), target.user, 'reel_like_updated', {
+  const ownerId = target.user._id.toString();
+  if (io && result.liked && ownerId !== userId.toString()) {
+    io.to(ownerId).emit('notification', {
+      type: 'REEL_LIKE',
+      from: userId,
       reelId,
-      userId,
-      liked: false,
-      likesCount: reel.likesCount - 1,
-    });
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        liked: false,
-        likesCount: reel.likesCount - 1,
-      },
-    });
-  } else {
-    await Reel.findByIdAndUpdate(reelId, {
-      $push: { likes: userId },
-      $inc: { likesCount: 1 },
-    });
-
-    const io = req.app.get('io');
-    access.emitForOwner(io, target.user, 'reel_like_updated', {
-      reelId,
-      userId,
-      liked: true,
-      likesCount: reel.likesCount + 1,
-    });
-    if (io) {
-      if (reel.user.toString() !== userId.toString()) {
-        io.to(reel.user.toString()).emit('notification', {
-          type: 'REEL_LIKE',
-          from: userId,
-          reelId,
-          text: 'liked your reel',
-        });
-      }
-    }
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        liked: true,
-        likesCount: reel.likesCount + 1,
-      },
+      text: 'liked your reel',
     });
   }
+
+  return res.status(200).json({ success: true, data: result });
 });
 
 /**
@@ -543,6 +507,11 @@ exports.deleteReel = catchAsync(async (req, res) => {
   });
 });
 
+// Comment documents store the body as `content`; reel comments were
+// once embedded with `text`, which app versions already installed still
+// read. Send both, and never the likes array.
+const toReelComment = ({ likes, ...c }) => ({ ...c, text: c.content });
+
 /**
  * ======================================================
  * GET REEL COMMENTS
@@ -554,21 +523,16 @@ exports.getComments = catchAsync(async (req, res) => {
 
   await access.loadViewable(Reel, reelId, req.user.id);
 
-  const reel = await Reel.findById(reelId)
-    .select('comments commentsCount')
-    .populate('comments.user', 'username profilePicture');
-
-  if (!reel) {
-    return res.status(404).json({
-      success: false,
-      message: 'Reel not found',
-    });
-  }
+  // Oldest first, as when comments were stored on the reel itself.
+  const comments = await Comment.find({ reel: reelId })
+    .sort({ createdAt: 1, _id: 1 })
+    .populate('user', 'username profilePicture')
+    .lean();
 
   res.status(200).json({
     success: true,
-    results: reel.comments.length,
-    data: reel.comments,
+    results: comments.length,
+    data: comments.map(toReelComment),
   });
 });
 
@@ -590,35 +554,22 @@ exports.addComment = catchAsync(async (req, res) => {
     });
   }
 
-  await access.loadViewable(Reel, reelId, userId);
+  const reel = await access.loadViewable(Reel, reelId, userId);
 
-  const reel = await Reel.findById(reelId);
-
-  if (!reel) {
-    return res.status(404).json({
-      success: false,
-      message: 'Reel not found',
-    });
-  }
-
-  const commentData = {
+  const comment = await Comment.create({
+    reel: reelId,
     user: userId,
-    text: text.trim(),
-    createdAt: new Date(),
-  };
-
-  reel.comments.push(commentData);
-  reel.commentsCount = reel.comments.length;
-  await reel.save();
-
-  await reel.populate('comments.user', 'username profilePicture');
-
-  const newComment = reel.comments[reel.comments.length - 1];
+    content: text.trim(),
+  });
+  await Reel.updateOne({ _id: reelId }, { $inc: { commentsCount: 1 } });
+  await comment.populate('user', 'username profilePicture');
+  const newComment = toReelComment(comment.toObject());
 
   const io = req.app.get('io');
   if (io) {
-    if (reel.user.toString() !== userId.toString()) {
-      io.to(reel.user.toString()).emit('notification', {
+    const ownerId = reel.user._id.toString();
+    if (ownerId !== userId.toString()) {
+      io.to(ownerId).emit('notification', {
         type: 'REEL_COMMENT',
         from: userId,
         reelId,
@@ -670,9 +621,15 @@ exports.toggleSaveReel = catchAsync(async (req, res) => {
  */
 exports.getSavedReels = catchAsync(async (req, res) => {
   const hidden = new Set(await access.getHiddenAuthorIds(req.user.id));
-  const reels = (await reelService.getSavedReels(req.user.id)).filter(
+  const visible = (await reelService.getSavedReels(req.user.id)).filter(
     (reel) => !hidden.has((reel.user?._id || reel.user)?.toString())
   );
+  const liked = await engagement.likedIdSet(visible.map((r) => r._id), req.user.id);
+  const reels = visible.map((reel) => ({
+    ...reel,
+    isLiked: liked.has(reel._id.toString()),
+    isSaved: true,
+  }));
 
   res.status(200).json({
     success: true,

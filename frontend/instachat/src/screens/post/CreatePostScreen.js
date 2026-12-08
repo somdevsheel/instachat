@@ -19,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { uploadQueue } from '../../utils/uploadQueue';
 import colors from '../../theme/colors';
+import logger from '@instachat/shared/src/utils/logger';
 
 const MAX_VIDEO_MB = 100;
 
@@ -110,7 +111,7 @@ const CreatePostScreen = ({ navigation }) => {
         });
       }
     } catch (err) {
-      console.error('❌ Media picker error:', err);
+      logger.error('❌ Media picker error:', err);
       Alert.alert('Failed to select media');
     } finally {
       setProcessing(false);

@@ -1,0 +1,157 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  InstaChat media processing. When the app uploads a post image or video to
+  the media bucket, S3 sends an "Object Created" event to EventBridge and
+  these functions write the derived files next to it:
+    users/U/posts/images/F.ext -> images/thumbnail/F.webp, images/medium/F.webp
+    users/U/posts/videos/F.ext -> videos/thumbnails/F.jpg
+  The bucket itself is not managed here (it already exists); see
+  DEPLOYMENT.md section 3 for the one-time setup and the deploy commands.
+
+Parameters:
+  MediaBucketName:
+    Type: String
+    Description: Name of the existing media bucket (AWS_BUCKET_NAME in backend/.env).
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+
+Globals:
+  Function:
+    Architectures: [x86_64]
+    Environment:
+      Variables:
+        NODE_OPTIONS: --enable-source-maps
+    # Two retries for a failed event, then it goes to the dead-letter queue.
+    EventInvokeConfig:
+      MaximumRetryAttempts: 2
+      MaximumEventAgeInSeconds: 3600
+
+Resources:
+  ImageProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Resizes post images to thumbnail and medium WebP variants (sharp).
+      PackageType: Image
+      ImageConfig:
+        Command: ['imageProcessor.handler']
+      MemorySize: 1024
+      Timeout: 30
+      LoggingConfig:
+        LogGroup: !Ref ImageProcessorLogs
+      DeadLetterQueue:
+        Type: SQS
+        TargetArn: !GetAtt FailedMediaEvents.Arn
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub arn:${AWS::Partition}:s3:::${MediaBucketName}/users/*/posts/images/*
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource:
+                - !Sub arn:${AWS::Partition}:s3:::${MediaBucketName}/users/*/posts/images/thumbnail/*
+                - !Sub arn:${AWS::Partition}:s3:::${MediaBucketName}/users/*/posts/images/medium/*
+      Events:
+        ImageUploaded:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source: [aws.s3]
+              detail-type: [Object Created]
+              detail:
+                bucket:
+                  name: [!Ref MediaBucketName]
+                object:
+                  # Also matches this function's own output; the handler
+                  # skips that (events.js originalUpload).
+                  key: [{ wildcard: 'users/*/posts/images/*' }]
+    Metadata:
+      DockerContext: .
+      Dockerfile: Dockerfile
+      DockerTag: media-v1
+
+  VideoProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Extracts a JPEG thumbnail from post videos (ffmpeg).
+      PackageType: Image
+      ImageConfig:
+        Command: ['videoProcessor.handler']
+      MemorySize: 2048
+      Timeout: 300
+      EphemeralStorage:
+        # Room for the largest upload (reels are capped at 100MB) plus the frame.
+        Size: 1024
+      LoggingConfig:
+        LogGroup: !Ref VideoProcessorLogs
+      DeadLetterQueue:
+        Type: SQS
+        TargetArn: !GetAtt FailedMediaEvents.Arn
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub arn:${AWS::Partition}:s3:::${MediaBucketName}/users/*/posts/videos/*
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub arn:${AWS::Partition}:s3:::${MediaBucketName}/users/*/posts/videos/thumbnails/*
+      Events:
+        VideoUploaded:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source: [aws.s3]
+              detail-type: [Object Created]
+              detail:
+                bucket:
+                  name: [!Ref MediaBucketName]
+                object:
+                  key: [{ wildcard: 'users/*/posts/videos/*' }]
+    Metadata:
+      DockerContext: .
+      Dockerfile: Dockerfile
+      DockerTag: media-v1
+
+  ImageProcessorLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+
+  VideoProcessorLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+
+  # Events that still failed after the retries. Check it after a deploy;
+  # the message body is the original event, so it can be replayed.
+  FailedMediaEvents:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600 # 14 days
+      SqsManagedSseEnabled: true
+
+  FailedMediaEventsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Media processing events landed in the dead-letter queue.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt FailedMediaEvents.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ImageProcessorFunctionArn:
+    Value: !GetAtt ImageProcessorFunction.Arn
+  VideoProcessorFunctionArn:
+    Value: !GetAtt VideoProcessorFunction.Arn
+  FailedMediaEventsQueueUrl:
+    Value: !Ref FailedMediaEvents

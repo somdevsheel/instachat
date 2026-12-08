@@ -4,7 +4,7 @@ const {
   PutObjectCommand,
 } = require('@aws-sdk/client-s3');
 const sharp = require('sharp');
-const path = require('path');
+const { forEachObject, originalUpload } = require('./events');
 
 /* ======================================================
    AWS CLIENT
@@ -24,54 +24,26 @@ const IMAGE_SIZES = {
 /* ======================================================
    HANDLER
 ====================================================== */
-exports.handler = async (event) => {
-  for (const record of event.Records) {
-    try {
-      const bucket = record.s3.bucket.name;
-      const key = decodeURIComponent(
-        record.s3.object.key.replace(/\+/g, ' ')
-      );
+exports.handler = (event) =>
+  forEachObject(event, async ({ bucket, key }) => {
+    const upload = originalUpload(key);
+    // Only original post images (not this function's own webp output).
+    if (!upload || upload.kind !== 'images') return;
 
-      // ✅ Only process original post images
-      if (!key.includes('/posts/images/') || key.includes('/thumbnail/') || key.includes('/medium/')) {
-        continue;
-      }
+    console.log('Processing image:', key);
+    const imageBuffer = await downloadFromS3(bucket, key);
 
-      console.log('📸 Processing image:', key);
+    for (const [variant, width] of Object.entries(IMAGE_SIZES)) {
+      const outputKey = `users/${upload.userId}/posts/images/${variant}/${upload.name}.webp`;
+      const outputBuffer = await sharp(imageBuffer)
+        .resize({ width, withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toBuffer();
 
-      /*
-        Expected key:
-        users/{userId}/posts/images/{filename}.jpg
-      */
-      const parts = key.split('/');
-      const userId = parts[1];
-      const filename = path.basename(key, path.extname(key));
-
-      // Download original image
-      const imageBuffer = await downloadFromS3(bucket, key);
-
-      // Generate variants
-      for (const [variant, width] of Object.entries(IMAGE_SIZES)) {
-        const outputKey =
-          `users/${userId}/posts/images/${variant}/${filename}.webp`;
-
-        const outputBuffer = await sharp(imageBuffer)
-          .resize({ width, withoutEnlargement: true })
-          .webp({ quality: 80 })
-          .toBuffer();
-
-        await uploadToS3(bucket, outputKey, outputBuffer, 'image/webp');
-
-        console.log(`✅ Uploaded ${variant}: ${outputKey}`);
-      }
-
-    } catch (err) {
-      console.error('❌ Image processing failed:', err);
+      await uploadToS3(bucket, outputKey, outputBuffer, 'image/webp');
+      console.log(`Uploaded ${variant}: ${outputKey}`);
     }
-  }
-
-  return { success: true };
-};
+  });
 
 /* ======================================================
    HELPERS

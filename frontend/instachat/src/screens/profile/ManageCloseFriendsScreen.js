@@ -16,6 +16,7 @@ import {
 } from '@instachat/shared/src/api/User.api';
 import colors from '../../theme/colors';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const ManageCloseFriendsScreen = ({ navigation }) => {
   const [users, setUsers] = useState([]);
@@ -26,7 +27,7 @@ const ManageCloseFriendsScreen = ({ navigation }) => {
       const res = await getCloseFriendsCandidates();
       setUsers(res.data || []);
     } catch (err) {
-      console.error('Load close friends error:', err);
+      logger.error('Load close friends error:', err);
     } finally {
       setLoading(false);
     }
@@ -46,7 +47,7 @@ const ManageCloseFriendsScreen = ({ navigation }) => {
     try {
       await toggleCloseFriend(userId);
     } catch (err) {
-      console.error('Toggle close friend error:', err);
+      logger.error('Toggle close friend error:', err);
       setUsers((prev) =>
         prev.map((u) =>
           u._id === userId ? { ...u, isCloseFriend: !u.isCloseFriend } : u

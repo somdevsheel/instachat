@@ -15,6 +15,7 @@ const Post = require('../src/models/Post');
 const Chat = require('../src/models/chat.model');
 const Message = require('../src/models/message.model');
 const Reel = require('../src/models/Reel');
+const Like = require('../src/models/like.model');
 
 let ctx, api, sign;
 const u = {};
@@ -116,7 +117,7 @@ test('concurrent likes from different users are all counted', async () => {
 
   const stored = await Post.findById(post.id).lean();
   assert.equal(stored.likesCount, 8);
-  assert.equal(stored.likes.length, 8);
+  assert.equal(await Like.countDocuments({ target: post._id }), 8);
 });
 
 test('like then unlike returns to zero and never goes negative', async () => {
@@ -129,7 +130,7 @@ test('like then unlike returns to zero and never goes negative', async () => {
   // Rapid double-taps: whatever order they land in, count matches list.
   await Promise.all([like(), like(), like()]);
   const stored = await Post.findById(post.id).lean();
-  assert.equal(stored.likesCount, stored.likes.length);
+  assert.equal(stored.likesCount, await Like.countDocuments({ target: post._id }));
   assert.ok(stored.likesCount >= 0);
 });
 
@@ -186,4 +187,48 @@ test('reel views count once per user, however often the endpoint is hit', async 
 
   assert.equal((await view(t.fa)).json.data.viewsCount, 2, 'a different viewer counts');
   assert.equal((await Reel.findById(reel.id).lean()).viewsCount, 2);
+});
+
+test('reels feed pages by cursor without repeats, even when new reels arrive', async () => {
+  await Reel.deleteMany({});
+  const base = Date.now() - 1e6;
+  for (let i = 0; i < 23; i++) {
+    // Pairs share a timestamp, so the _id tiebreak is exercised.
+    await Reel.create({ user: u.fa._id, videoKey: `r${i}`, videoUrl: 'x', createdAt: new Date(base + Math.floor(i / 2) * 1000) });
+  }
+  const liked = await Reel.findOne({ videoKey: 'r5' });
+  await Like.create({ user: u.fb._id, target: liked._id, kind: 'Reel' });
+
+  const seen = [];
+  let before = null;
+  for (let pageNo = 0; pageNo < 10; pageNo++) {
+    const qs = before ? `?limit=10&before=${before}` : '?limit=10';
+    const r = await api('GET', `/api/v1/reels/feed${qs}`, { token: t.fb });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.pagination, undefined);
+    for (const reel of r.json.data) {
+      assert.equal(reel.likes, undefined, 'likes array not sent');
+      assert.equal(reel.isLiked, reel._id === liked.id);
+    }
+    seen.push(...r.json.data.map((x) => x._id));
+    if (pageNo === 0) {
+      // A new reel shows up mid-scroll: it must not shift later pages.
+      await Reel.create({ user: u.fa._id, videoKey: 'new', videoUrl: 'x' });
+    }
+    if (!r.json.hasMore) {
+      assert.equal(r.json.nextCursor, null);
+      break;
+    }
+    before = r.json.nextCursor;
+  }
+  assert.equal(seen.length, 23);
+  assert.equal(new Set(seen).size, 23, 'no reel repeated');
+});
+
+test('reels feed still answers ?page= for app versions already installed', async () => {
+  const r = await api('GET', '/api/v1/reels/feed?page=2&limit=10', { token: t.fb });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.pagination.page, 2);
+  assert.ok(r.json.pagination.totalPages >= 3);
+  assert.equal(r.json.data.length, 10);
 });

@@ -1,6 +1,7 @@
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { uploadQueue } from '../utils/uploadQueue';
+import logger from '@instachat/shared/src/utils/logger';
 
 const QUEUE_KEY = '@instachat_upload_queue';
 
@@ -20,7 +21,7 @@ export const persistQueue = async () => {
       JSON.stringify(serializableQueue)
     );
   } catch (e) {
-    console.warn('Failed to persist upload queue');
+    logger.warn('Failed to persist upload queue');
   }
 };
 
@@ -44,7 +45,7 @@ export const restoreQueue = async () => {
 
     await AsyncStorage.removeItem(QUEUE_KEY);
   } catch (e) {
-    console.warn('Failed to restore upload queue');
+    logger.warn('Failed to restore upload queue');
   }
 };
 

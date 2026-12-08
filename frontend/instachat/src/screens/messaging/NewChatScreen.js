@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import api from '@instachat/shared/src/services/api';
+import logger from '@instachat/shared/src/utils/logger';
 
 const NewChatScreen = () => {
   const navigation = useNavigation();
@@ -30,7 +31,7 @@ const NewChatScreen = () => {
         setAllUsers(data);
         setUsers(data);
       } catch (err) {
-        console.log('Mutual users load error:', err.message);
+        logger.debug('Mutual users load error:', err.message);
       } finally {
         setLoading(false);
       }
@@ -71,7 +72,7 @@ const NewChatScreen = () => {
         receiverId: user._id, // 🔐 E2EE-ready
       });
     } catch (err) {
-      console.log('Create chat error:', err.message);
+      logger.debug('Create chat error:', err.message);
     }
   };
 

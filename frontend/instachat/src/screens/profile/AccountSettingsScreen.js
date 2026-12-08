@@ -22,6 +22,7 @@ import {
   requestEmailChangeOtp,
   deleteAccount,
 } from '@instachat/shared/src/api/User.api';
+import logger from '@instachat/shared/src/utils/logger';
 
 /* =========================
    CONSTANTS
@@ -222,7 +223,7 @@ const AccountSettingsScreen = ({ navigation }) => {
         setAccountData(res.data);
       }
     } catch (err) {
-      console.error('Fetch account info error:', err);
+      logger.error('Fetch account info error:', err);
       // Fallback to Redux user data
       if (user) {
         setAccountData({

@@ -19,6 +19,8 @@ const Listing = require('../src/models/Listing');
 const Group = require('../src/models/Group');
 const Event = require('../src/models/Event');
 const Note = require('../src/models/Note');
+const Like = require('../src/models/like.model');
+const Save = require('../src/models/save.model');
 const s3Client = require('../src/config/s3Client');
 
 let ctx, api, sign;
@@ -74,19 +76,24 @@ test('deleting an account erases all of its data and footprint', async () => {
   await Note.create({ user: g, text: 'hi' });
 
   // --- gone's footprint on other people's stuff
-  const friendPost = await Post.create({ user: friend._id, caption: 'fp', likes: [g, other._id], likesCount: 2, commentsCount: 1 });
+  const friendPost = await Post.create({ user: friend._id, caption: 'fp', likesCount: 2, commentsCount: 1 });
+  await Like.create([{ user: g, target: friendPost._id, kind: 'Post' }, { user: other._id, target: friendPost._id, kind: 'Post' }]);
   await Comment.create({ user: g, post: friendPost._id, content: 'by gone' });
   const friendReel = await Reel.create({
-    user: friend._id, videoKey: 'k', videoUrl: 'x', likes: [g], likesCount: 1,
-    comments: [{ user: g, text: 'gone reel comment' }, { user: other._id, text: 'keep me' }], commentsCount: 2,
+    user: friend._id, videoKey: 'k', videoUrl: 'x', likesCount: 1, commentsCount: 2,
   });
+  await Like.create({ user: g, target: friendReel._id, kind: 'Reel' });
+  await Comment.create({ user: g, reel: friendReel._id, content: 'gone reel comment' });
+  await Comment.create({ user: other._id, reel: friendReel._id, content: 'keep me' });
   const friendStory = await Story.create({
     user: friend._id, media: { type: 'image', key: 'k2', url: 'x' }, seenBy: [g, other._id],
     reactions: [{ user: g, emoji: '🔥' }],
   });
   const friendGroup = await Group.create({ name: 'fg', creator: friend._id, members: [friend._id, g] });
   const friendEvent = await Event.create({ name: 'party', date: new Date(Date.now() + 1e8), host: friend._id, attendees: [friend._id, g] });
-  await User.updateOne({ _id: other._id }, { savedPosts: [ownPost._id], savedReels: [ownReel._id] });
+  await Save.create([{ user: other._id, target: ownPost._id, kind: 'Post' }, { user: other._id, target: ownReel._id, kind: 'Reel' }]);
+  await Save.create({ user: g, target: friendPost._id, kind: 'Post' });
+  await Like.create({ user: other._id, target: ownPost._id, kind: 'Post' });
   const repostByOther = await Post.create({ user: other._id, repostOf: ownPost._id, repostOfModel: 'Post' });
 
   // --- messages: 1-to-1 chat and a group chat
@@ -138,21 +145,23 @@ test('deleting an account erases all of its data and footprint', async () => {
 
   // footprint on others' content removed, counts consistent
   const fp = await Post.findById(friendPost._id).lean();
-  assert.deepEqual(fp.likes.map(String), [other.id]);
+  assert.deepEqual((await Like.find({ target: friendPost._id }).lean()).map((l) => String(l.user)), [other.id]);
   assert.equal(fp.likesCount, 1);
   assert.equal(fp.commentsCount, 0);
   const fr = await Reel.findById(friendReel._id).lean();
-  assert.equal(fr.likes.length, 0);
+  assert.equal(await Like.countDocuments({ target: friendReel._id }), 0);
   assert.equal(fr.likesCount, 0);
-  assert.deepEqual(fr.comments.map((c) => c.text), ['keep me']);
+  const frComments = await Comment.find({ reel: friendReel._id }).lean();
+  assert.deepEqual(frComments.map((c) => c.content), ['keep me']);
   assert.equal(fr.commentsCount, 1);
   const fs = await Story.findById(friendStory._id).lean();
   assert.deepEqual(fs.seenBy.map(String), [other.id]);
   assert.equal(fs.reactions.length, 0);
   assert.deepEqual((await Group.findById(friendGroup._id).lean()).members.map(String), [friend.id]);
   assert.deepEqual((await Event.findById(friendEvent._id).lean()).attendees.map(String), [friend.id]);
-  const o = await User.findById(other._id).select('savedPosts savedReels').lean();
-  assert.equal(o.savedPosts.length + o.savedReels.length, 0);
+  assert.equal(await Save.countDocuments({ user: other._id }), 0, "others' saves of their content");
+  assert.equal(await Save.countDocuments({ user: g }), 0, 'their own saves');
+  assert.equal(await Like.countDocuments({ target: ownPost._id }), 0, 'likes on their content');
 
   // social graph rows gone
   const { rows } = await ctx.pool.query(
@@ -206,14 +215,16 @@ test('deleting a post removes its media (+variants), comments, reposts and saves
   });
   await Comment.create({ user: fan._id, post: post._id, content: 'nice' });
   const repost = await Post.create({ user: fan._id, repostOf: post._id, repostOfModel: 'Post' });
-  await User.updateOne({ _id: fan._id }, { savedPosts: [post._id] });
+  await Save.create({ user: fan._id, target: post._id, kind: 'Post' });
+  await Like.create({ user: fan._id, target: post._id, kind: 'Post' });
   s3Deleted.length = 0;
 
   const r = await api('DELETE', `/api/v1/feed/posts/${post.id}`, { token: sign(owner.id) });
   assert.equal(r.status, 200);
   assert.equal(await Comment.countDocuments({ post: post._id }), 0);
   assert.equal(await Post.exists({ _id: repost._id }), null);
-  assert.equal((await User.findById(fan._id).select('savedPosts').lean()).savedPosts.length, 0);
+  assert.equal(await Save.countDocuments({ target: post._id }), 0);
+  assert.equal(await Like.countDocuments({ target: post._id }), 0);
   for (const key of [
     `users/${o}/posts/images/p1.jpg`,
     `users/${o}/posts/images/thumbnail/p1.webp`,

@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getOrCreateChat, sendMessage } from '@instachat/shared/src/api/Chat.api';
 import { reactToStory } from '@instachat/shared/src/api/Story.api';
+import logger from '@instachat/shared/src/utils/logger';
 
 // Reaction options
 const REACTIONS = [
@@ -176,7 +177,7 @@ const OtherStoryFooter = ({
     try {
       await reactToStory(storyId, type);
     } catch (e) {
-      console.warn('❌ Failed to react to story', e);
+      logger.warn('❌ Failed to react to story', e);
     }
   };
 
@@ -244,7 +245,7 @@ const OtherStoryFooter = ({
       setText('');
       setEmojiOpen(false);
     } catch (e) {
-      console.warn('❌ Story reply failed', e);
+      logger.warn('❌ Story reply failed', e);
     } finally {
       setSending(false);
       onSendEnd?.();

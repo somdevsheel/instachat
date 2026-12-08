@@ -2,6 +2,7 @@ import { Alert, Linking } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Audio } from 'expo-av';
 import { Camera } from 'expo-camera';
+import logger from '@instachat/shared/src/utils/logger';
 
 /**
  * 1. Media Library Permission
@@ -24,7 +25,7 @@ export const getMediaLibraryPermission = async () => {
     }
     return true;
   } catch (error) {
-    console.log('[Permission Error] Media Library:', error);
+    logger.debug('[Permission Error] Media Library:', error);
     return false;
   }
 };
@@ -50,7 +51,7 @@ export const getCameraPermission = async () => {
     }
     return true;
   } catch (error) {
-    console.log('[Permission Error] Camera:', error);
+    logger.debug('[Permission Error] Camera:', error);
     return false;
   }
 };
@@ -76,7 +77,7 @@ export const getMicrophonePermission = async () => {
     }
     return true;
   } catch (error) {
-    console.log('[Permission Error] Microphone:', error);
+    logger.debug('[Permission Error] Microphone:', error);
     return false;
   }
 };

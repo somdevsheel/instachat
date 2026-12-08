@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
 
 import { uploadStoryDirect } from '../../services/storyDirectUpload';
+import logger from '@instachat/shared/src/utils/logger';
 
 const CreateStoryScreen = ({ navigation }) => {
   const cameraRef = useRef(null);
@@ -135,7 +136,7 @@ const CreateStoryScreen = ({ navigation }) => {
 
     try {
       setUploading(true);
-      console.log('🚨 CREATE STORY DIRECT UPLOAD');
+      logger.debug('🚨 CREATE STORY DIRECT UPLOAD');
 
       let finalUri = uri;
 
@@ -164,7 +165,7 @@ const CreateStoryScreen = ({ navigation }) => {
       Alert.alert('Success', 'Story uploaded!');
       navigation.goBack();
     } catch (err) {
-      console.error('❌ Story upload error:', err);
+      logger.error('❌ Story upload error:', err);
       Alert.alert(
         'Upload failed',
         err?.message || 'Something went wrong'

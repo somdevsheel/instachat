@@ -1,15 +1,16 @@
 const Post = require('../models/Post');
-const User = require('../models/user.model');
 const Comment = require('../models/Comment');
 const Reel = require('../models/Reel');
 const graph = require('./graph.service');
 const access = require('./access.service');
+const engagement = require('./engagement.service');
 const str = require('../utils/str');
 const { encodeCursor, decodeCursor, olderThan } = require('../utils/cursor');
 
-// `likes` (every liker's id) and the legacy embedded `comments` array
-// are never sent to clients: they leak who liked what and grow without
-// bound. Clients get `likesCount` / `commentsCount` + a per-viewer `isLiked`.
+// Likes and comments live in their own collections now. Older documents
+// may still carry the embedded `likes` / `comments` arrays until the
+// migration scripts drop them; never send those (they leak who liked
+// what). Clients get `likesCount` / `commentsCount` + a per-viewer `isLiked`.
 const HIDDEN_FIELDS = '-likes -comments';
 
 const REPOST_POPULATE = {
@@ -18,18 +19,8 @@ const REPOST_POPULATE = {
   populate: { path: 'user', select: 'username name profilePicture' },
 };
 
-/**
- * Ids (as strings) among `ids` that `userId` has liked. One indexed
- * lookup by _id instead of shipping every likes array to Node.
- */
-const likedIdSet = async (Model, ids, userId) => {
-  if (!userId || !ids.length) return new Set();
-  const liked = await Model.find({ _id: { $in: ids }, likes: userId }).distinct('_id');
-  return new Set(liked.map(String));
-};
-
 const withLikeFlags = async (posts, currentUserId) => {
-  const liked = await likedIdSet(Post, posts.map((p) => p._id), currentUserId);
+  const liked = await engagement.likedIdSet(posts.map((p) => p._id), currentUserId);
   return posts.map((post) => ({ ...post, isLiked: liked.has(post._id.toString()) }));
 };
 
@@ -57,14 +48,10 @@ const queryPosts = async ({
   currentUserId = null,
   filter = 'for_you',
 } = {}) => {
-  const me = currentUserId
-    ? await User.findById(currentUserId).select('savedPosts')
-    : null;
-
   const query = {};
-  if (filter === 'following' && me) {
+  if (filter === 'following' && currentUserId) {
     query.user = { $in: [...(await graph.getFollowingIds(currentUserId)), currentUserId] };
-  } else if (filter === 'close_friends' && me) {
+  } else if (filter === 'close_friends' && currentUserId) {
     query.user = { $in: [...(await graph.getCloseFriendIds(currentUserId)), currentUserId] };
   }
 
@@ -94,7 +81,7 @@ const queryPosts = async ({
   let posts = access.redactHiddenReposts(pageRows, hidden);
 
   if (currentUserId) {
-    const savedSet = new Set((me?.savedPosts || []).map((id) => id.toString()));
+    const savedSet = await engagement.savedIdSet(posts.map((p) => p._id), currentUserId);
     posts = (await withLikeFlags(posts, currentUserId)).map((post) => ({
       ...post,
       isSaved: savedSet.has(post._id.toString()),
@@ -150,35 +137,9 @@ const deletePostById = async (postId) => {
  * ======================================================
  */
 const toggleLike = async (postId, userId) => {
-  // Each branch is a single atomic update whose filter only matches in
-  // the right state, so concurrent likes can't lose writes or
-  // double-count (the old read-modify-save could do both).
-  const opts = { new: true, projection: { likesCount: 1 } };
-
-  const unliked = await Post.findOneAndUpdate(
-    { _id: postId, likes: userId },
-    { $pull: { likes: userId }, $inc: { likesCount: -1 } },
-    opts
-  ).lean();
-  if (unliked) {
-    return { postId, userId, liked: false, likesCount: Math.max(0, unliked.likesCount) };
-  }
-
-  const liked = await Post.findOneAndUpdate(
-    { _id: postId, likes: { $ne: userId } },
-    { $push: { likes: userId }, $inc: { likesCount: 1 } },
-    opts
-  ).lean();
-  if (liked) {
-    return { postId, userId, liked: true, likesCount: liked.likesCount };
-  }
-
-  // Neither matched: the post is gone, or a concurrent request from this
-  // user flipped the state between the two updates. Report what's stored.
-  const current = await Post.findById(postId).select('likesCount').lean();
-  if (!current) throw new Error('Post not found');
-  const isLiked = (await likedIdSet(Post, [postId], userId)).size > 0;
-  return { postId, userId, liked: isLiked, likesCount: Math.max(0, current.likesCount) };
+  const result = await engagement.toggleLike(Post, postId, userId);
+  if (!result) throw new Error('Post not found');
+  return { postId, userId, ...result };
 };
 
 /**

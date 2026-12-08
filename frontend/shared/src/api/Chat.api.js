@@ -1,4 +1,5 @@
 import api from '../services/api';
+import logger from '../utils/logger';
 
 /**
  * ============================
@@ -93,7 +94,7 @@ export const getUnreadCount = async () => {
     const res = await api.get('/chats/unread-count');
     return res.data;
   } catch (error) {
-    console.error('❌ getUnreadCount error:', error);
+    logger.error('❌ getUnreadCount error:', error);
     return { success: false, data: { count: 0 } };
   }
 };
@@ -109,7 +110,7 @@ export const markAllAsRead = async () => {
     const res = await api.post('/chats/mark-all-read');
     return res.data;
   } catch (error) {
-    console.error('❌ markAllAsRead error:', error);
+    logger.error('❌ markAllAsRead error:', error);
     throw error;
   }
 };

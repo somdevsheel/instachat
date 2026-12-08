@@ -74,36 +74,15 @@ const PostSchema = new mongoose.Schema(
     /* ==============================
        ENGAGEMENT
     ============================== */
-    likes: [
-      {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-      },
-    ],
-
+    // Who liked it: Like documents ({ target: <id> }); see
+    // scripts/migrateLikesAndSaves.js for the old embedded array.
     likesCount: {
       type: Number,
       default: 0,
     },
 
-    comments: [
-      {
-        user: {
-          type: mongoose.Schema.Types.ObjectId,
-          ref: 'User',
-          required: true,
-        },
-        text: {
-          type: String,
-          required: true,
-          trim: true,
-        },
-        createdAt: {
-          type: Date,
-          default: Date.now,
-        },
-      },
-    ],
+    // Comments are Comment documents ({ post: <id> }); see
+    // scripts/migrateEmbeddedComments.js for the old embedded array.
 
     commentsCount: {
       type: Number,

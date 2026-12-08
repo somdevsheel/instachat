@@ -30,6 +30,7 @@ import { getComments, addComment } from '@instachat/shared/src/api/Comments.api'
 import { getReelComments, addReelComment } from '@instachat/shared/src/api/reels.api';
 import { ROUTES } from '../../navigation/routes.constants';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const CommentsScreen = () => {
   const navigation = useNavigation();
@@ -107,7 +108,7 @@ const CommentsScreen = () => {
       
       setComments(Array.isArray(res?.data) ? res.data : []);
     } catch (err) {
-      console.error('Failed to load comments:', err?.message);
+      logger.error('Failed to load comments:', err?.message);
     } finally {
       setLoading(false);
     }
@@ -141,7 +142,7 @@ const CommentsScreen = () => {
         flatListRef.current?.scrollToEnd({ animated: true });
       }, 300);
     } catch (err) {
-      console.error('Failed to add comment:', err?.message);
+      logger.error('Failed to add comment:', err?.message);
       setInput(commentText);
     } finally {
       setSending(false);
@@ -207,7 +208,7 @@ const CommentsScreen = () => {
           <Text style={styles.timeText}>{formatTime(item?.createdAt)}</Text>
         </View>
 
-        <Text style={styles.commentText}>{item?.text}</Text>
+        <Text style={styles.commentText}>{item?.content ?? item?.text}</Text>
 
         <TouchableOpacity style={styles.replyBtn}>
           <Text style={styles.replyText}>Reply</Text>

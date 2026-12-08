@@ -4,6 +4,7 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import logger from './logger';
 
 const KEYS = {
   TOKEN: 'userToken',
@@ -20,7 +21,7 @@ const Storage = {
     try {
       await AsyncStorage.setItem(KEYS.TOKEN, token);
     } catch (e) {
-      console.error('Failed to save token:', e);
+      logger.error('Failed to save token:', e);
     }
   },
 
@@ -42,7 +43,7 @@ const Storage = {
     try {
       await AsyncStorage.setItem(KEYS.USER, JSON.stringify(user));
     } catch (e) {
-      console.error('Failed to save user:', e);
+      logger.error('Failed to save user:', e);
     }
   },
 
@@ -62,7 +63,7 @@ const Storage = {
         KEYS.USER,
       ]);
     } catch (e) {
-      console.error('Failed to clear session:', e);
+      logger.error('Failed to clear session:', e);
     }
   },
 };

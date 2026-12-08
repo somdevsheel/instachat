@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { fetchReels, addNewReel, reelsApi } from '@instachat/shared';
+import { fetchReels, fetchMoreReels, addNewReel, reelsApi } from '@instachat/shared';
 import ReelSlide from '../components/ReelSlide.jsx';
 import { ChevronUpIcon, ChevronDownIcon } from '../components/icons.jsx';
 
 export default function ReelsPage() {
   const dispatch = useDispatch();
   const location = useLocation();
-  const { reels, loading, error, pagination } = useSelector((state) => state.reels);
+  const { reels, loading, error } = useSelector((state) => state.reels);
 
   const containerRef = useRef(null);
   const slideRefs = useRef(new Map());
@@ -60,12 +60,11 @@ export default function ReelsPage() {
     const container = containerRef.current;
     if (!container) return;
 
-    // Infinite scroll: fetch the next page once near the bottom.
+    // Infinite scroll: fetch the next page once near the bottom
+    // (fetchMoreReels does nothing while loading or at the end).
     const nearBottom =
       container.scrollTop + container.clientHeight > container.scrollHeight - 800;
-    if (nearBottom && !loading && pagination.page < pagination.totalPages) {
-      dispatch(fetchReels({ page: pagination.page + 1 }));
-    }
+    if (nearBottom) dispatch(fetchMoreReels());
 
     // Track which slide is closest to the top for the up/down buttons.
     const centerY = container.scrollTop + container.clientHeight / 2;

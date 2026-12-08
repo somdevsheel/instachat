@@ -17,6 +17,7 @@ import {
 import { ROUTES } from '../../navigation/routes.constants';
 import colors from '../../theme/colors';
 import { avatarSource } from '../../utils/avatar';
+import logger from '@instachat/shared/src/utils/logger';
 
 const FollowRequestsScreen = ({ navigation }) => {
   const [users, setUsers] = useState([]);
@@ -28,7 +29,7 @@ const FollowRequestsScreen = ({ navigation }) => {
       const res = await getFollowRequests();
       setUsers(res.data || []);
     } catch (err) {
-      console.error('Load follow requests error:', err);
+      logger.error('Load follow requests error:', err);
     } finally {
       setLoading(false);
     }
@@ -44,7 +45,7 @@ const FollowRequestsScreen = ({ navigation }) => {
       await respondToFollowRequest(userId, action);
       setUsers((prev) => prev.filter((u) => u._id !== userId));
     } catch (err) {
-      console.error('Respond to follow request error:', err);
+      logger.error('Respond to follow request error:', err);
     } finally {
       setBusyId(null);
     }

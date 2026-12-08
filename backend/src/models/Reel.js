@@ -50,13 +50,8 @@ const ReelSchema = new mongoose.Schema(
     /* =========================
        ENGAGEMENT
     ========================= */
-    likes: [
-      {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-      },
-    ],
-
+    // Who liked it: Like documents ({ target: <id> }); see
+    // scripts/migrateLikesAndSaves.js for the old embedded array.
     likesCount: {
       type: Number,
       default: 0,
@@ -67,25 +62,8 @@ const ReelSchema = new mongoose.Schema(
       default: 0,
     },
 
-    comments: [
-      {
-        user: {
-          type: mongoose.Schema.Types.ObjectId,
-          ref: 'User',
-          required: true,
-        },
-        text: {
-          type: String,
-          maxlength: [500, 'Comment cannot exceed 500 characters'],
-          required: true,
-          trim: true,
-        },
-        createdAt: {
-          type: Date,
-          default: Date.now,
-        },
-      },
-    ],
+    // Comments are Comment documents ({ reel: <id> }); see
+    // scripts/migrateEmbeddedComments.js for the old embedded array.
 
     shareCount: {
       type: Number,
@@ -121,7 +99,8 @@ const ReelSchema = new mongoose.Schema(
 /* =========================
    INDEXES
 ========================= */
-ReelSchema.index({ createdAt: -1 });
+// Reels feed: newest first, paged by (createdAt, _id) cursor.
+ReelSchema.index({ createdAt: -1, _id: -1 });
 ReelSchema.index({ viewsCount: -1, createdAt: -1 });
 ReelSchema.index({ user: 1, createdAt: -1 });
 

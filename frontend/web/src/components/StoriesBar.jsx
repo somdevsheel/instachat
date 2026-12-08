@@ -4,6 +4,7 @@ import { fetchStories, storyApi, addStory } from '@instachat/shared';
 import { uploadMediaFile } from '../utils/uploadMedia.js';
 import Avatar from './Avatar.jsx';
 import StoryViewer from './StoryViewer.jsx';
+import { logger } from '@instachat/shared';
 
 export default function StoriesBar() {
   const dispatch = useDispatch();
@@ -42,7 +43,7 @@ export default function StoriesBar() {
         dispatch(addStory(res.data));
       }
     } catch (err) {
-      console.error('Story upload failed:', err.message);
+      logger.error('Story upload failed:', err.message);
     } finally {
       setUploading(false);
     }
