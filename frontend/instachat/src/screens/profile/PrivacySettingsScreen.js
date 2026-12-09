@@ -23,6 +23,7 @@ import {
   muteUser,
 } from '@instachat/shared/src/api/User.api';
 import logger from '@instachat/shared/src/utils/logger';
+import colors from '../../theme/colors';
 
 /* =========================
    TOGGLE ROW
@@ -50,7 +51,7 @@ const ToggleRow = ({ icon, label, description, value, onToggle, disabled }) => (
       value={value}
       onValueChange={onToggle}
       disabled={disabled}
-      trackColor={{ false: '#333', true: '#0095f6' }}
+      trackColor={{ false: '#333', true: colors.accent }}
       thumbColor={value ? '#fff' : '#888'}
       ios_backgroundColor="#333"
     />
@@ -441,7 +442,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   headerTitle: {
     color: '#fff',
@@ -477,7 +478,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#1a1a1a',
+    borderBottomColor: colors.border,
   },
   toggleLeft: {
     flexDirection: 'row',
@@ -507,7 +508,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#1a1a1a',
+    borderBottomColor: colors.border,
   },
   navRowLeft: {
     flexDirection: 'row',
@@ -539,7 +540,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   modalTitle: {
     color: '#fff',
@@ -558,7 +559,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#1a1a1a',
+    borderBottomColor: colors.border,
   },
   userInfo: {
     flexDirection: 'row',
@@ -572,7 +573,7 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   avatarPlaceholder: {
-    backgroundColor: '#262626',
+    backgroundColor: colors.surfaceRaised,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -582,13 +583,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   actionBtn: {
-    backgroundColor: '#262626',
+    backgroundColor: colors.surfaceRaised,
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 8,
   },
   actionBtnText: {
-    color: '#0095f6',
+    color: colors.accent,
     fontSize: 14,
     fontWeight: '600',
   },

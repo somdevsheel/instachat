@@ -79,6 +79,30 @@ const userSchema = mongoose.Schema(
     },
 
     /* =========================
+       MODERATION (services/moderation.service.js)
+    ========================= */
+
+    // Confirmed violations; MODERATION_STRIKE_LIMIT of them bans.
+    moderationStrikes: {
+      type: Number,
+      default: 0,
+    },
+
+    strikeHistory: {
+      type: [{ reason: String, at: Date, _id: false }],
+      default: [],
+      select: false,
+    },
+
+    // Client install ids (X-Device-Id) seen at login, most recent last;
+    // blocked when the account is banned.
+    knownDevices: {
+      type: [String],
+      default: [],
+      select: false,
+    },
+
+    /* =========================
        PUSH NOTIFICATIONS
     ========================= */
 
@@ -172,6 +196,24 @@ const userSchema = mongoose.Schema(
     showReadReceipts: {
       type: Boolean,
       default: true,
+    },
+
+    // Per kind of notification: show it in the app (inApp) and/or send a
+    // push. See services/notificationPrefs.js for the kinds.
+    notificationPrefs: {
+      type: new mongoose.Schema(
+        Object.fromEntries(
+          ['likes', 'comments', 'follows', 'mentions', 'reposts', 'messages', 'community'].map((k) => [
+            k,
+            {
+              inApp: { type: Boolean, default: true },
+              push: { type: Boolean, default: true },
+            },
+          ])
+        ),
+        { _id: false }
+      ),
+      default: () => ({}),
     },
 
     // LEGACY — blocks/mutes now live in PostgreSQL (graph.service);

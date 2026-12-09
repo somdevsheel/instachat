@@ -24,3 +24,20 @@ export const deleteNotification = async (notificationId) => {
   const res = await api.delete(`/notifications/${notificationId}`);
   return res.data;
 };
+/** Marks every notification a grouped item stands for. */
+export const markNotificationsAsRead = async (ids) => {
+  const res = await api.put('/notifications/read', { ids });
+  return res.data;
+};
+
+/** { likes: { inApp, push }, comments, follows, mentions, reposts, messages } */
+export const getNotificationSettings = async () => {
+  const res = await api.get('/notifications/settings');
+  return res.data;
+};
+
+/** Partial update, e.g. { likes: { push: false } }. Returns the full settings. */
+export const updateNotificationSettings = async (changes) => {
+  const res = await api.patch('/notifications/settings', changes);
+  return res.data;
+};

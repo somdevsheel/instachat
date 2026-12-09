@@ -25,11 +25,11 @@ const PostSchema = new mongoose.Schema(
       default: '',
     },
 
+    // Lowercase, without '#' (utils/extractHashtags.js).
     hashtags: [
       {
         type: String,
         trim: true,
-        index: true,
       },
     ],
 
@@ -58,8 +58,14 @@ const PostSchema = new mongoose.Schema(
               required: true,
             },
 
-            // Optional (future use)
+            // Resized copies from lambdas/imageProcessor.js (150px and
+            // 1080px webp; a video's poster frame in thumbnail). Set when
+            // IMAGE_VARIANTS=on; clients fall back to original if missing.
             thumbnail: {
+              type: String,
+              default: null,
+            },
+            medium: {
               type: String,
               default: null,
             },
@@ -106,6 +112,11 @@ const PostSchema = new mongoose.Schema(
       type: String,
       enum: ['Post', 'Reel'],
     },
+
+    // Set when the owner edits the caption (shown as "Edited").
+    editedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,
@@ -119,6 +130,7 @@ const PostSchema = new mongoose.Schema(
 // the index or Mongo sorts every matching post in memory.
 PostSchema.index({ createdAt: -1, _id: -1 });
 PostSchema.index({ user: 1, createdAt: -1, _id: -1 });
-PostSchema.index({ hashtags: 1 });
+// Hashtag pages (/tags/:tag), newest first.
+PostSchema.index({ hashtags: 1, createdAt: -1, _id: -1 });
 
 module.exports = mongoose.model('Post', PostSchema);

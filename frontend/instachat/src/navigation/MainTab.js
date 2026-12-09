@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 
 import HomeScreen from '../screens/feed/HomeScreen';
-import SearchScreen from '../screens/feed/SearchScreen';
+import ReelsScreen from '../screens/reels/ReelsScreen';
 import ChatListScreen from '../screens/messaging/ChatListScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
 import AddContentSheet from '../components/bottomsheet/AddContentSheet';
@@ -21,8 +21,8 @@ const getTabIcon = (routeName, focused) => {
   switch (routeName) {
     case 'HOME':
       return focused ? 'home' : 'home-outline';
-    case 'SEARCH':
-      return focused ? 'search' : 'search-outline';
+    case 'REELS':
+      return focused ? 'play-circle' : 'play-circle-outline';
     case 'MESSAGES':
       return focused ? 'chatbubble' : 'chatbubble-outline';
     case 'PROFILE':
@@ -36,8 +36,8 @@ const getTabLabel = (routeName) => {
   switch (routeName) {
     case 'HOME':
       return 'Home';
-    case 'SEARCH':
-      return 'Search';
+    case 'REELS':
+      return 'Reels';
     case 'MESSAGES':
       return 'Inbox';
     case 'PROFILE':
@@ -113,7 +113,7 @@ const MainTab = ({ navigation }) => {
         })}
       >
         <Tab.Screen name="HOME" component={HomeScreen} />
-        <Tab.Screen name="SEARCH" component={SearchScreen} />
+        <Tab.Screen name="REELS" component={ReelsScreen} />
         <Tab.Screen
           name="CREATE"
           component={EmptyScreen}

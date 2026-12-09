@@ -21,6 +21,7 @@ import { getPostById } from '@instachat/shared/src/api/Posts.api';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
 import { ROUTES } from '../../navigation/routes.constants';
 import logger from '@instachat/shared/src/utils/logger';
+import colors from '../../theme/colors';
 
 const HEADER_HEIGHT = 50;
 
@@ -85,7 +86,7 @@ const PostDetailScreen = ({ route, navigation }) => {
     if (post) {
       navigation.navigate(ROUTES.COMMENTS, {
         postId: post._id,
-        postOwnerId: post.user._id,
+        ownerId: post.user._id,
       });
     }
   };
@@ -179,7 +180,7 @@ const PostDetailScreen = ({ route, navigation }) => {
           style={styles.viewCommentsButton}
           onPress={handleOpenComments}
         >
-          <Ionicons name="chatbubble-outline" size={20} color="#0095F6" />
+          <Ionicons name="chatbubble-outline" size={20} color={colors.accent} />
           <Text style={styles.viewCommentsText}>
             View all {post.commentsCount || 0} comments
           </Text>
@@ -206,7 +207,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   headerTitle: {
     color: '#fff',
@@ -232,7 +233,7 @@ const styles = StyleSheet.create({
   },
   retryButton: {
     marginTop: 20,
-    backgroundColor: '#0095F6',
+    backgroundColor: colors.accent,
     paddingHorizontal: 24,
     paddingVertical: 10,
     borderRadius: 8,
@@ -249,11 +250,11 @@ const styles = StyleSheet.create({
     paddingVertical: 15,
     marginHorizontal: 15,
     marginTop: 10,
-    backgroundColor: '#1a1a1a',
+    backgroundColor: colors.surfaceRaised,
     borderRadius: 8,
   },
   viewCommentsText: {
-    color: '#0095F6',
+    color: colors.accent,
     fontSize: 14,
     fontWeight: '600',
     marginLeft: 8,

@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 16,
-    backgroundColor: '#fff',
+    backgroundColor: colors.bg,
   },
 
   title: {
@@ -205,22 +205,23 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     textAlign: 'center',
     marginBottom: 6,
-    color: '#000',
+    color: colors.textPrimary,
   },
 
   subtitle: {
     textAlign: 'center',
     marginBottom: 20,
-    color: '#666',
+    color: colors.textSecondary,
   },
 
   input: {
+    color: colors.textPrimary,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#DBDBDB',
+    borderColor: colors.border,
     borderRadius: 6,
     marginBottom: 14,
-    backgroundColor: '#FAFAFA',
+    backgroundColor: colors.surfaceRaised,
     fontSize: 16,
   },
 
@@ -236,7 +237,7 @@ const styles = StyleSheet.create({
   },
 
   resendDisabled: {
-    color: '#999',
+    color: colors.textFaint,
   },
 
   button: {

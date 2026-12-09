@@ -6,8 +6,16 @@ import { loadUser } from '@instachat/shared/src/redux/slices/authSlice';
 
 import AuthStack from './AuthStack';
 import MainTab from './MainTab';
+import { linking } from './linking';
+import ReelDetailScreen from '../screens/reels/ReelDetailScreen';
+import CommunityScreen from '../screens/community/CommunityScreen';
+import CommunityFormScreen from '../screens/community/CommunityFormScreen';
+import GroupDetailScreen from '../screens/community/GroupDetailScreen';
+import EventDetailScreen from '../screens/community/EventDetailScreen';
+import ListingDetailScreen from '../screens/community/ListingDetailScreen';
 import { ROUTES } from './routes.constants';
 import { navigationRef } from './navigationRef';
+import { track } from '@instachat/shared/src/services/analytics';
 
 /* =========================
    PROFILE SCREENS
@@ -16,6 +24,8 @@ import EditProfileScreen from '../screens/profile/EditProfileScreen';
 import ProfileSettingsScreen from '../screens/profile/ProfileSettingsScreen';
 import AccountSettingsScreen from '../screens/profile/AccountSettingsScreen';
 import PrivacySettingsScreen from '../screens/profile/PrivacySettingsScreen';
+import NotificationSettingsScreen from '../screens/profile/NotificationSettingsScreen';
+import InsightsScreen from '../screens/profile/InsightsScreen';
 import SecuritySettingsScreen from '../screens/profile/SecuritySettingsScreen';
 import ChangePasswordScreen from '../screens/profile/ChangePasswordScreen';
 import UserProfileScreen from '../screens/profile/UserProfileScreen';
@@ -32,7 +42,7 @@ import CreatePostScreen from '../screens/post/CreatePostScreen';
 import PostDetailScreen from '../screens/post/PostDetailScreen';
 import UploadScreen from '../screens/reels/UploadScreen';
 import CreateStoryScreen from '../screens/feed/CreateStoryScreen';
-import ReelsScreen from '../screens/reels/ReelsScreen';
+import SearchScreen from '../screens/feed/SearchScreen';
 
 /* =========================
    STORY
@@ -45,6 +55,8 @@ import StoryViewer from '../components/story/StoryViewer';
 import ChatListScreen from '../screens/messaging/ChatListScreen';
 import ChatDetailScreen from '../screens/messaging/ChatDetailScreen';
 import NewChatScreen from '../screens/messaging/NewChatScreen';
+import GroupInfoScreen from '../screens/messaging/GroupInfoScreen';
+import StoryArchiveScreen from '../screens/story/StoryArchiveScreen';
 
 /* =========================
    COMMENTS
@@ -75,7 +87,16 @@ export default function AppNavigator() {
   if (loading) return null;
 
   return (
-    <NavigationContainer ref={navigationRef}>
+    <NavigationContainer
+      ref={navigationRef}
+      linking={linking}
+      onReady={() => isAuthenticated && track('app_open')}
+      onStateChange={() => {
+        // Screen views for product analytics (route names, never params).
+        const name = navigationRef.getCurrentRoute?.()?.name;
+        if (isAuthenticated && name) track('screen_view', { screen: String(name).toLowerCase() });
+      }}
+    >
       <Stack.Navigator
         screenOptions={{
           headerShown: false,
@@ -109,6 +130,14 @@ export default function AppNavigator() {
               name={ROUTES.NEW_CHAT}
               component={NewChatScreen}
             />
+            <Stack.Screen
+              name={ROUTES.GROUP_INFO}
+              component={GroupInfoScreen}
+            />
+            <Stack.Screen
+              name={ROUTES.STORY_ARCHIVE}
+              component={StoryArchiveScreen}
+            />
 
             {/* Content */}
             <Stack.Screen
@@ -120,6 +149,17 @@ export default function AppNavigator() {
               component={PostDetailScreen}
             />
             <Stack.Screen
+              name={ROUTES.REEL_DETAIL}
+              component={ReelDetailScreen}
+            />
+
+            {/* Groups, events, marketplace */}
+            <Stack.Screen name={ROUTES.COMMUNITY} component={CommunityScreen} />
+            <Stack.Screen name={ROUTES.COMMUNITY_FORM} component={CommunityFormScreen} />
+            <Stack.Screen name={ROUTES.GROUP_DETAIL} component={GroupDetailScreen} />
+            <Stack.Screen name={ROUTES.EVENT_DETAIL} component={EventDetailScreen} />
+            <Stack.Screen name={ROUTES.LISTING_DETAIL} component={ListingDetailScreen} />
+            <Stack.Screen
               name={ROUTES.UPLOAD_REEL}
               component={UploadScreen}
             />
@@ -127,9 +167,10 @@ export default function AppNavigator() {
               name={ROUTES.CREATE_STORY}
               component={CreateStoryScreen}
             />
+            {/* Search: opened from the Home header (Reels took its tab) */}
             <Stack.Screen
-              name={ROUTES.REELS}
-              component={ReelsScreen}
+              name={ROUTES.SEARCH}
+              component={SearchScreen}
             />
 
             {/* Comments */}
@@ -166,6 +207,11 @@ export default function AppNavigator() {
               name={ROUTES.PRIVACY_SETTINGS}
               component={PrivacySettingsScreen}
             />
+            <Stack.Screen
+              name={ROUTES.NOTIFICATION_SETTINGS}
+              component={NotificationSettingsScreen}
+            />
+            <Stack.Screen name={ROUTES.INSIGHTS} component={InsightsScreen} />
             <Stack.Screen
               name={ROUTES.SECURITY_SETTINGS}
               component={SecuritySettingsScreen}

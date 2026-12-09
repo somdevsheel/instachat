@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
-import { userApi, logout, api } from '@instachat/shared';
+import { userApi, logout, api, notificationApi, NOTIFICATION_KINDS } from '@instachat/shared';
 
-const TABS = ['Account', 'Privacy', 'Security'];
+const TABS = ['Account', 'Privacy', 'Notifications', 'Security'];
 
 const GENDER_OPTIONS = [
   { label: 'Prefer not to say', value: '' },
@@ -97,19 +97,19 @@ function AccountTab() {
 
   return (
     <form className="settings-form" onSubmit={handleSave}>
-      <label className="form-label">Username</label>
-      <input className="form-input" value={form.username} onChange={handleChange('username')} />
+      <label className="form-label" htmlFor="settings-username">Username</label>
+      <input id="settings-username" className="form-input" value={form.username} onChange={handleChange('username')} />
 
-      <label className="form-label">Name</label>
-      <input className="form-input" value={form.name} onChange={handleChange('name')} />
+      <label className="form-label" htmlFor="settings-name">Name</label>
+      <input id="settings-name" className="form-input" value={form.name} onChange={handleChange('name')} />
 
-      <label className="form-label">Email</label>
-      <input className="form-input" type="email" value={form.email} onChange={handleChange('email')} />
+      <label className="form-label" htmlFor="settings-email">Email</label>
+      <input id="settings-email" className="form-input" type="email" value={form.email} onChange={handleChange('email')} />
 
       {emailChanged && emailCodeSent && (
         <>
-          <label className="form-label">Verification code</label>
-          <input
+          <label className="form-label" htmlFor="settings-verification-code">Verification code</label>
+          <input id="settings-verification-code"
             className="form-input"
             inputMode="numeric"
             maxLength={6}
@@ -120,11 +120,11 @@ function AccountTab() {
         </>
       )}
 
-      <label className="form-label">Phone</label>
-      <input className="form-input" value={form.phone} onChange={handleChange('phone')} />
+      <label className="form-label" htmlFor="settings-phone">Phone</label>
+      <input id="settings-phone" className="form-input" value={form.phone} onChange={handleChange('phone')} />
 
-      <label className="form-label">Gender</label>
-      <select className="form-input" value={form.gender} onChange={handleChange('gender')}>
+      <label className="form-label" htmlFor="settings-gender">Gender</label>
+      <select id="settings-gender" className="form-input" value={form.gender} onChange={handleChange('gender')}>
         {GENDER_OPTIONS.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -132,8 +132,8 @@ function AccountTab() {
         ))}
       </select>
 
-      <label className="form-label">Date of birth</label>
-      <input
+      <label className="form-label" htmlFor="settings-date-of-birth">Date of birth</label>
+      <input id="settings-date-of-birth"
         className="form-input"
         type="date"
         value={form.dateOfBirth}
@@ -214,6 +214,67 @@ function PrivacyTab() {
   );
 }
 
+function NotificationsTab() {
+  const [prefs, setPrefs] = useState(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    notificationApi
+      .getNotificationSettings()
+      .then((res) => setPrefs(res?.data || null))
+      .catch(() => setError('Failed to load notification settings'));
+  }, []);
+
+  const toggle = async (kind, channel) => {
+    const before = prefs;
+    const value = !prefs[kind][channel];
+    setPrefs({ ...prefs, [kind]: { ...prefs[kind], [channel]: value } });
+    setSaving(true);
+    setError('');
+    try {
+      const res = await notificationApi.updateNotificationSettings({ [kind]: { [channel]: value } });
+      if (res?.data) setPrefs(res.data);
+    } catch (err) {
+      setPrefs(before);
+      setError(err?.response?.data?.message || 'Failed to update setting');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!prefs) return <div className="centered-message">{error || 'Loading…'}</div>;
+
+  return (
+    <div className="settings-form">
+      {NOTIFICATION_KINDS.map(({ key, label, inAppNote }) => (
+        <section key={key} className="settings-group">
+          <h3 className="settings-section-title">{label}</h3>
+          {inAppNote ? (
+            <div className="settings-toggle-desc">{inAppNote}</div>
+          ) : (
+            <ToggleRow
+              label="In the app"
+              description="Show these in your notifications"
+              value={prefs[key].inApp}
+              onToggle={() => toggle(key, 'inApp')}
+              disabled={saving}
+            />
+          )}
+          <ToggleRow
+            label="Push notifications"
+            description="Send these to your phone"
+            value={prefs[key].push}
+            onToggle={() => toggle(key, 'push')}
+            disabled={saving}
+          />
+        </section>
+      ))}
+      {error && <div className="auth-error">{error}</div>}
+    </div>
+  );
+}
+
 function ToggleRow({ label, description, value, onToggle, disabled }) {
   return (
     <div className="settings-toggle-row">
@@ -227,6 +288,7 @@ function ToggleRow({ label, description, value, onToggle, disabled }) {
         onClick={onToggle}
         disabled={disabled}
         aria-pressed={value}
+        aria-label={label}
       >
         <span className="settings-switch-knob" />
       </button>
@@ -372,22 +434,22 @@ function SecurityTab() {
     <div className="settings-form">
       <h3 className="settings-section-title">Change password</h3>
       <form onSubmit={handlePasswordSave}>
-        <label className="form-label">Current password</label>
-        <input
+        <label className="form-label" htmlFor="settings-current-password">Current password</label>
+        <input id="settings-current-password"
           className="form-input"
           type="password"
           value={passwordForm.currentPassword}
           onChange={handlePasswordChange('currentPassword')}
         />
-        <label className="form-label">New password</label>
-        <input
+        <label className="form-label" htmlFor="settings-new-password">New password</label>
+        <input id="settings-new-password"
           className="form-input"
           type="password"
           value={passwordForm.newPassword}
           onChange={handlePasswordChange('newPassword')}
         />
-        <label className="form-label">Confirm new password</label>
-        <input
+        <label className="form-label" htmlFor="settings-confirm-new-password">Confirm new password</label>
+        <input id="settings-confirm-new-password"
           className="form-input"
           type="password"
           value={passwordForm.confirmPassword}
@@ -502,11 +564,14 @@ function SecurityTab() {
 }
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState('Account');
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState(
+    TABS.includes(location.state?.tab) ? location.state.tab : 'Account'
+  );
 
   return (
     <div className="profile-page settings-page">
-      <h2 className="page-title" style={{ padding: 0, marginBottom: 16 }}>
+      <h2 className="page-title page-title--flush">
         Settings
       </h2>
 
@@ -524,6 +589,7 @@ export default function SettingsPage() {
 
       {activeTab === 'Account' && <AccountTab />}
       {activeTab === 'Privacy' && <PrivacyTab />}
+      {activeTab === 'Notifications' && <NotificationsTab />}
       {activeTab === 'Security' && <SecurityTab />}
     </div>
   );

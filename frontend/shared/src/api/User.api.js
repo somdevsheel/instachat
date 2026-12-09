@@ -55,7 +55,7 @@ export const updateUserProfile = async (formData) => {
 ============================== */
 
 export const followUser = async (userId) => {
-  const res = await api.post(`/users/follow/${userId}`);
+  const res = await api.post(`/users/follow/${userId}`, null, { holdWhenOffline: true });
   return res.data;
 };
 
@@ -65,7 +65,7 @@ export const getSuggestedUsers = async () => {
 };
 
 export const toggleFollowUser = async (userId) => {
-  const res = await api.post(`/users/follow/${userId}`);
+  const res = await api.post(`/users/follow/${userId}`, null, { holdWhenOffline: true });
   return res.data;
 };
 
@@ -240,5 +240,19 @@ export const registerPushToken = async (token) => {
 
 export const removePushToken = async (token) => {
   const res = await api.delete('/users/push-token', { data: { token } });
+  return res.data;
+};
+/** "About this account": { username, name, profilePicture, joinedAt, isPrivate } */
+export const getAccountAbout = async (username) => {
+  const res = await api.get(`/users/about/${encodeURIComponent(username)}`);
+  return res.data;
+};
+
+/**
+ * Creator insights for your own account (GET /users/me/insights).
+ * days: 7, 30 or 90. Returns { totals, previous, series, topContent, … }.
+ */
+export const getMyInsights = async (days = 7) => {
+  const res = await api.get('/users/me/insights', { params: { days } });
   return res.data;
 };

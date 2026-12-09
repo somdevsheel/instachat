@@ -23,6 +23,8 @@ import api from '@instachat/shared/src/services/api';
 import { ROUTES } from '../../navigation/routes.constants';
 import { avatarSource } from '../../utils/avatar';
 import logger from '@instachat/shared/src/utils/logger';
+import { reelStreamUrl, isHlsUrl } from '@instachat/shared/src/utils/reelSource';
+import colors from '../../theme/colors';
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -47,6 +49,8 @@ const ReelDetailScreen = ({ route, navigation }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [paused, setPaused] = useState(false);
+  // The HLS stream failed: play the original MP4 instead.
+  const [mp4Only, setMp4Only] = useState(false);
   const [liked, setLiked] = useState(false);
   const [likesCount, setLikesCount] = useState(0);
 
@@ -221,11 +225,15 @@ const ReelDetailScreen = ({ route, navigation }) => {
         <View style={styles.videoWrapper}>
           <Video
             ref={videoRef}
-            source={{ uri: reel.videoUrl }}
+            source={{ uri: reelStreamUrl(reel, { mp4Only }) }}
             style={styles.video}
             resizeMode={ResizeMode.COVER}
             isLooping
             shouldPlay={!paused}
+            onError={(e) => {
+              logger.debug(e);
+              if (!mp4Only && isHlsUrl(reelStreamUrl(reel))) setMp4Only(true);
+            }}
           />
 
           {paused && (
@@ -244,7 +252,7 @@ const ReelDetailScreen = ({ route, navigation }) => {
               },
             ]}
           >
-            <Ionicons name="heart" size={100} color="#FF3B30" />
+            <Ionicons name="heart" size={100} color={colors.danger} />
           </Animated.View>
         </View>
       </TouchableWithoutFeedback>
@@ -263,7 +271,11 @@ const ReelDetailScreen = ({ route, navigation }) => {
         <TouchableOpacity
           style={styles.actionButton}
           onPress={() =>
-            navigation.navigate(ROUTES.COMMENTS, { postId: reel._id })
+            navigation.navigate(ROUTES.COMMENTS, {
+              reelId: reel._id,
+              type: 'reel',
+              ownerId: reel.user?._id,
+            })
           }
         >
           <Ionicons name="chatbubble-outline" size={28} color="#fff" />
@@ -317,7 +329,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   headerTitle: {
     color: '#fff',
@@ -343,7 +355,7 @@ const styles = StyleSheet.create({
   },
   retryButton: {
     marginTop: 20,
-    backgroundColor: '#0095F6',
+    backgroundColor: colors.accent,
     paddingHorizontal: 24,
     paddingVertical: 10,
     borderRadius: 8,

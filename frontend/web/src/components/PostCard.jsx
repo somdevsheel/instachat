@@ -10,6 +10,7 @@ import PostMenu from './PostMenu.jsx';
 import { HeartIcon, CommentIcon, ShareIcon, BookmarkIcon, RepostIcon } from './icons.jsx';
 import { timeAgo } from '../utils/timeAgo.js';
 import { formatCount } from '../utils/formatCount.js';
+import CaptionText from './CaptionText.jsx';
 
 export default function PostCard({ post }) {
   const [liked, setLiked] = useState(post.isLiked || false);
@@ -20,6 +21,11 @@ export default function PostCard({ post }) {
   const [reposting, setReposting] = useState(false);
   const [saved, setSaved] = useState(post.isSaved || false);
   const [shareCount, setShareCount] = useState(post.shareCount || 0);
+  const [caption, setCaption] = useState(post.caption || '');
+  const [editedAt, setEditedAt] = useState(post.editedAt || null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Reposts have no media/caption of their own — display the original
   // content, wrapped in an attribution banner.
@@ -55,6 +61,54 @@ export default function PostCard({ post }) {
     }
   };
 
+  const startEdit = () => {
+    setDraft(caption);
+    setEditing(true);
+  };
+
+  const saveEdit = async (e) => {
+    e.preventDefault();
+    setSavingEdit(true);
+    try {
+      const res = await postsApi.updatePost(post._id, { caption: draft });
+      setCaption(res.data?.caption ?? draft.trim());
+      setEditedAt(res.data?.editedAt || new Date().toISOString());
+      setEditing(false);
+    } catch (err) {
+      window.alert(err?.response?.data?.message || 'Failed to save changes');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  // The post's own caption: an edit box while editing.
+  const ownCaption = editing ? (
+    <form className="post-edit-form" onSubmit={saveEdit}>
+      <textarea
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        maxLength={2200}
+        rows={3}
+        autoFocus
+        aria-label="Caption"
+      />
+      <div className="post-edit-actions">
+        <button type="button" className="follow-button secondary" onClick={() => setEditing(false)} disabled={savingEdit}>
+          Cancel
+        </button>
+        <button type="submit" className="follow-button" disabled={savingEdit}>
+          {savingEdit ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+    </form>
+  ) : (
+    caption && (
+      <div className="post-text-only">
+        <CaptionText text={caption} />
+      </div>
+    )
+  );
+
   const handleRepost = async (caption) => {
     // Reposting a repost re-targets onto the original content server-side,
     // so this call is safe regardless of whether `post` is itself a repost.
@@ -71,10 +125,11 @@ export default function PostCard({ post }) {
             <div className="post-time">
               {post.createdAt && timeAgo(post.createdAt)}
               {post.location && ` · ${post.location}`}
+              {editedAt && ' · Edited'}
             </div>
           </div>
         </Link>
-        <PostMenu post={post} />
+        <PostMenu post={post} onEdit={post.repostUnavailable ? undefined : startEdit} />
       </div>
 
       {post.repostUnavailable && (
@@ -82,12 +137,12 @@ export default function PostCard({ post }) {
           This content isn't available. The account may be private or no longer exists.
         </div>
       )}
-      {!original && post.caption && <div className="post-text-only">{post.caption}</div>}
-      {!original && post.media && <PostMedia media={post.media} caption={post.caption} />}
+      {!original && ownCaption}
+      {!original && post.media && <PostMedia media={post.media} caption={caption} />}
 
       {original && (
         <>
-          {post.caption && <div className="post-text-only">{post.caption}</div>}
+          {ownCaption}
           <div className="repost-quote">
             <div className="repost-banner">
               <RepostIcon active />
@@ -96,7 +151,11 @@ export default function PostCard({ post }) {
                 @{original.user?.username}
               </Link>
             </div>
-            {original.caption && <div className="post-text-only">{original.caption}</div>}
+            {original.caption && (
+              <div className="post-text-only">
+                <CaptionText text={original.caption} />
+              </div>
+            )}
             {displayMedia && <PostMedia media={displayMedia} caption={original.caption} />}
           </div>
         </>

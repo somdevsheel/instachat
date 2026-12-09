@@ -22,6 +22,8 @@ export default function Avatar({ src, username, size = 32 }) {
       alt={username || 'user'}
       width={size}
       height={size}
+      loading="lazy"
+      decoding="async"
       onError={() => setFailed(true)}
     />
   );

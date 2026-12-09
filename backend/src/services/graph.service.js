@@ -93,6 +93,22 @@ const getCounts = async (userId) => {
   return { followersCount: rows[0].followers, followingCount: rows[0].following };
 };
 
+/**
+ * New followers per UTC day since `since` (current follows only: someone
+ * who followed and then unfollowed is not counted). [{ day: 'YYYY-MM-DD', count }]
+ */
+const getNewFollowersByDay = async (userId, since) => {
+  const { rows } = await query(
+    `SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+            count(*)::int AS count
+       FROM follows
+      WHERE following_id = $1 AND created_at >= $2
+      GROUP BY 1 ORDER BY 1`,
+    [id(userId), since]
+  );
+  return rows;
+};
+
 /** { userId: { followersCount, followingCount } } for many users at once. */
 const getCountsMany = async (userIds) => {
   const ids = userIds.map(id);
@@ -427,6 +443,7 @@ const deleteUserGraph = (userId) =>
   });
 
 module.exports = {
+  getNewFollowersByDay,
   toggleFollow,
   isFollowing,
   getFollowingIds,

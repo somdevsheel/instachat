@@ -138,6 +138,7 @@ const createSession = async (user, req, mode) => {
     tokenVersion: user.tokenVersion || 0,
     userAgent: String(req.get('User-Agent') || '').slice(0, 300),
     ip: req.ip || '',
+    deviceId: require('./moderation.service').deviceIdOf(req),
     lastUsedAt: now,
     expiresAt: slidingExpiry(now),
   });

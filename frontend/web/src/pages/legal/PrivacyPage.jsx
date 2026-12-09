@@ -32,19 +32,23 @@ export default function PrivacyPage() {
         <li><strong>Activity status:</strong> whether you're online and when you were last active.</li>
         <li><strong>Interaction records:</strong> who viewed your stories, and whether messages have been read.</li>
         <li><strong>Push notification token:</strong> if you allow notifications, a token that lets us send them to your device.</li>
+        <li><strong>Usage events:</strong> which screens you open and actions such as posting, following, sharing a link or viewing a profile or reel, with the time and your type of app (web, iOS or Android). We record these ourselves, on our own servers, to understand how {appName} is used and to show creators how their content is doing. They are kept for 180 days and included in your data download.</li>
+        <li><strong>Device identifier:</strong> a random ID created when you first open the app or website. It isn't linked to your phone's hardware or advertising ID. We use it only to stop banned accounts from signing in again on the same device.</li>
         <li><strong>Server logs:</strong> when you use the service, our servers record the IP address, the request made, your user ID and the time, for security and troubleshooting. Logs are kept for {logRetentionDays} days.</li>
       </ul>
       <h3>What we don't collect</h3>
       <p>
         We don't access your contacts or your device's precise (GPS) location, and we don't process payments.
         We don't use advertising or third-party analytics trackers, and we don't sell your personal information.
+        Usage events stay with us and are never shared with advertisers.
       </p>
 
       <h2>2. How we use your information</h2>
       <ul>
         <li>To run {appName}: showing your profile and content, delivering messages and notifications, and building your feeds.</li>
         <li>To keep accounts secure: sign-in verification codes, two-factor authentication, login activity, rate limiting and detecting abuse.</li>
-        <li>To enforce our <a href="/terms">Terms</a>: reviewing reports and acting on content or accounts that break the rules.</li>
+        <li>To enforce our <a href="/terms">Terms</a>: reviewing reports and acting on content or accounts that break the rules. Abusive words in comments are masked automatically, and uploaded photos may be checked by an automated image-moderation service (Amazon Rekognition, which processes them on our behalf and doesn't keep them) so that harmful content can be reviewed or removed.</li>
+        <li>To show you <strong>insights</strong> about your own account (profile visits, reel views, likes, comments and new followers), and to see in aggregate how {appName} is used so we can improve it.</li>
         <li>To send essential emails: verification codes, security alerts (for example, when your email address changes) and important service notices.</li>
         <li>To diagnose errors and keep the service working.</li>
       </ul>

@@ -1,4 +1,4 @@
-const { DeleteObjectsCommand } = require('@aws-sdk/client-s3');
+const { DeleteObjectsCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
 const s3Client = require('../config/s3Client');
 const logger = require('./logger');
 
@@ -45,6 +45,22 @@ const derivedKeys = (key) => {
     : [`${dir}/thumbnails/${name}.jpg`];
 };
 
+/**
+ * Where MediaConvert writes a reel's HLS stream (lambdas/reelTranscoder.js):
+ *   users/U/reels/F.ext -> users/U/reels/hls/F/index.m3u8 (+ renditions and
+ *   segments in the same folder). null for anything that isn't a reel upload.
+ * Must stay in step with lambdas/events.js (tests/mediaLambdas.test.js).
+ */
+const REEL_UPLOAD = /^(users\/[^/]+\/reels)\/([^/]+)\.[^./]+$/;
+const reelHlsPrefix = (videoKey) => {
+  const m = typeof videoKey === 'string' && videoKey.match(REEL_UPLOAD);
+  return m ? `${m[1]}/hls/${m[2]}/` : null;
+};
+const reelHlsKey = (videoKey) => {
+  const prefix = reelHlsPrefix(videoKey);
+  return prefix ? `${prefix}index.m3u8` : null;
+};
+
 const collectMediaKeys = (media) => {
   if (!media) return [];
   const keys = [media.originalKey, media.key, urlToKey(media.url)];
@@ -73,4 +89,46 @@ const deleteS3Keys = async (keys) => {
   return unique.length;
 };
 
-module.exports = { urlToKey, derivedKeys, collectMediaKeys, deleteS3Keys };
+/**
+ * Delete everything under each prefix (a reel's HLS folder holds dozens of
+ * segment files). Prefixes must end in '/' and sit under users/<id>/, so a
+ * bad value can never widen into the whole bucket. Best-effort like
+ * deleteS3Keys. Needs s3:ListBucket on the bucket (DEPLOYMENT.md section 1).
+ */
+const deleteS3Prefixes = async (prefixes) => {
+  let deleted = 0;
+  for (const prefix of new Set(prefixes.filter(Boolean))) {
+    if (!/^users\/[^/]+\/.+\/$/.test(prefix) || prefix.includes('..')) {
+      logger.error('Refusing to delete an unexpected S3 prefix', null, { prefix });
+      continue;
+    }
+    let ContinuationToken;
+    try {
+      do {
+        const page = await s3Client.send(
+          new ListObjectsV2Command({
+            Bucket: process.env.AWS_BUCKET_NAME,
+            Prefix: prefix,
+            ContinuationToken,
+          })
+        );
+        const keys = (page.Contents || []).map((o) => o.Key);
+        if (keys.length) deleted += await deleteS3Keys(keys);
+        ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (ContinuationToken);
+    } catch (err) {
+      logger.error('S3 prefix cleanup failed', err, { prefix });
+    }
+  }
+  return deleted;
+};
+
+module.exports = {
+  urlToKey,
+  derivedKeys,
+  collectMediaKeys,
+  deleteS3Keys,
+  deleteS3Prefixes,
+  reelHlsPrefix,
+  reelHlsKey,
+};

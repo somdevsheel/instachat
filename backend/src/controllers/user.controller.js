@@ -1,3 +1,7 @@
+const { encodeCursor } = require('../utils/cursor');
+// Posts embedded in a profile response; the rest are paged.
+const PROFILE_POSTS_PAGE = 24;
+const analytics = require('../services/analytics.service');
 const User = require('../models/user.model');
 const Post = require('../models/Post');
 const notificationService = require('../services/notification.service');
@@ -128,6 +132,7 @@ exports.getUserProfile = async (req, res) => {
     }
 
     const { isFollowing, followsMe } = relationship;
+    if (!isSelf) analytics.track('profile_view', req.user.id, { owner: user._id });
     // Private + not following: show the header, hide the content.
     const isLocked = !!user.isPrivate && !isSelf && !isFollowing;
 
@@ -135,7 +140,9 @@ exports.getUserProfile = async (req, res) => {
       isLocked
         ? []
         : Post.find({ user: user._id })
-            .sort({ createdAt: -1 })
+            .sort({ createdAt: -1, _id: -1 })
+            // First page only; more via GET /feed/posts/user/:id?before=postsNextCursor
+            .limit(PROFILE_POSTS_PAGE + 1)
             .select('media caption user createdAt repostOf repostOfModel')
             .populate({
               path: 'repostOf',
@@ -152,6 +159,10 @@ exports.getUserProfile = async (req, res) => {
       graph.getMutualFollowersOf(req.user.id, user._id, { limit: 6 }),
       isLocked ? graph.hasRequested(req.user.id, user._id) : false,
     ]);
+
+    const morePosts = posts.length > PROFILE_POSTS_PAGE;
+    if (morePosts) posts.length = PROFILE_POSTS_PAGE;
+    const postsNextCursor = morePosts ? encodeCursor(posts[posts.length - 1]) : null;
 
     const canMessage = isFollowing || followsMe;
     const status = await getUserStatus(user, req.user);
@@ -189,6 +200,7 @@ exports.getUserProfile = async (req, res) => {
           profilePicture: f.profilePicture,
         })),
         posts,
+        postsNextCursor,
       },
     });
   } catch (err) {
@@ -1012,8 +1024,9 @@ exports.followUser = async (req, res) => {
 
     let following;
     let requested = false;
+    let alreadyFollowing = false;
     try {
-      const alreadyFollowing = await graph.isFollowing(myId, targetId);
+      alreadyFollowing = await graph.isFollowing(myId, targetId);
       if (targetUser.isPrivate && !alreadyFollowing) {
         // Private account: send (or cancel) a follow request instead.
         ({ requested } = await graph.toggleFollowRequest(myId, targetId));
@@ -1044,6 +1057,9 @@ exports.followUser = async (req, res) => {
         logger.error('Notification error:', err);
       }
     }
+
+    if (following) analytics.track('follow', myId, { owner: targetId });
+    else if (alreadyFollowing) analytics.track('unfollow', myId, { owner: targetId });
 
     const { followersCount } = await graph.getCounts(targetId);
 
@@ -1370,5 +1386,37 @@ exports.getMutualFollowers = async (req, res) => {
       success: false,
       message: 'Failed to load mutual followers',
     });
+  }
+};
+
+/* ================================
+   ℹ️ ABOUT THIS ACCOUNT
+   GET /users/about/:username
+================================ */
+exports.getAccountAbout = async (req, res) => {
+  try {
+    const user = await User.findOne({ username: req.params.username })
+      .select('username name profilePicture createdAt isPrivate isBanned')
+      .lean();
+    const hidden = !user || user.isBanned;
+    if (!hidden) {
+      const rel = await graph.getRelationship(req.user.id, user._id);
+      if (!rel.iBlocked && !rel.blockedMe) {
+        return res.status(200).json({
+          success: true,
+          data: {
+            username: user.username,
+            name: user.name || '',
+            profilePicture: user.profilePicture || null,
+            joinedAt: user.createdAt,
+            isPrivate: !!user.isPrivate,
+          },
+        });
+      }
+    }
+    return res.status(404).json({ success: false, message: 'User not found' });
+  } catch (err) {
+    logger.error('Account about error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load account info' });
   }
 };

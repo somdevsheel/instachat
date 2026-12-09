@@ -13,11 +13,13 @@ import {
   StatusBadge,
   ConfirmModal,
 } from '../components/UI';
+import { useSelection, SelectBox, BulkBar } from '../components/Bulk';
 import { formatNumber, formatDate } from '../utils/helpers';
 
 export default function UsersPage() {
   const navigate = useNavigate();
   const [users, setUsers] = useState<User[]>([]);
+  const selection = useSelection(users.map((x) => x._id));
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 20, total: 0, pages: 0 });
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -104,6 +106,17 @@ export default function UsersPage() {
       </div>
 
       {/* Table */}
+      <BulkBar
+        type="users"
+        selection={selection}
+        onDone={() => fetchUsers(pagination.page)}
+        options={[
+          { action: 'suspend', label: 'Suspend 7 days', icon: <ShieldOff className="w-3.5 h-3.5" />, confirm: 'The selected accounts will be suspended for 7 days. Admin accounts are skipped.' },
+          { action: 'ban', label: 'Ban', icon: <Ban className="w-3.5 h-3.5" />, danger: true, confirm: 'The selected accounts will be banned and their devices blocked. Admin accounts are skipped.' },
+          { action: 'unban', label: 'Unban', confirm: 'The selected accounts will be unbanned and unsuspended.' },
+        ]}
+      />
+
       <div className="card overflow-hidden">
         {loading ? (
           <LoadingState />
@@ -114,6 +127,9 @@ export default function UsersPage() {
             <table className="admin-table">
               <thead>
                 <tr>
+                  <th className="w-8">
+                    <SelectBox checked={selection.allSelected} onChange={selection.toggleAll} label="Select all on this page" />
+                  </th>
                   <th>User</th>
                   <th>Email</th>
                   <th>Posts</th>
@@ -127,6 +143,9 @@ export default function UsersPage() {
               <tbody>
                 {users.map((user) => (
                   <tr key={user._id} className="group">
+                    <td>
+                      <SelectBox checked={selection.isSelected(user._id)} onChange={() => selection.toggle(user._id)} label="Select row" />
+                    </td>
                     <td>
                       <div className="flex items-center gap-3">
                         <Avatar src={user.profilePicture} name={user.name} size="sm" />

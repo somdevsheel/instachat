@@ -169,7 +169,7 @@ const TwoFactorScreen = ({ navigation, route }) => {
           onPress={handleBack}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <Ionicons name="arrow-back" size={24} color="#000" />
+          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
 
         <View style={styles.content}>
@@ -263,7 +263,7 @@ export default TwoFactorScreen;
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: colors.bg,
   },
   backBtn: {
     paddingHorizontal: 16,
@@ -281,7 +281,7 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#f0f7ff',
+    backgroundColor: colors.accentSoft,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 24,
@@ -291,19 +291,19 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 22,
     fontWeight: '700',
-    color: '#000',
+    color: colors.textPrimary,
     marginBottom: 12,
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 15,
-    color: '#666',
+    color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 22,
     marginBottom: 32,
   },
   emailText: {
-    color: '#000',
+    color: colors.textPrimary,
     fontWeight: '600',
   },
 
@@ -318,17 +318,17 @@ const styles = StyleSheet.create({
     width: 48,
     height: 56,
     borderWidth: 1.5,
-    borderColor: '#DBDBDB',
+    borderColor: colors.border,
     borderRadius: 10,
     textAlign: 'center',
     fontSize: 22,
     fontWeight: '700',
-    color: '#000',
-    backgroundColor: '#FAFAFA',
+    color: colors.textPrimary,
+    backgroundColor: colors.surfaceRaised,
   },
   otpInputFilled: {
     borderColor: colors.primary,
-    backgroundColor: '#f0f7ff',
+    backgroundColor: colors.accentSoft,
   },
 
   /* Verify Button */
@@ -360,13 +360,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   resendTimerText: {
-    color: '#999',
+    color: colors.textFaint,
     fontSize: 14,
   },
 
   /* Help */
   helpText: {
-    color: '#999',
+    color: colors.textFaint,
     fontSize: 13,
     textAlign: 'center',
     marginTop: 16,

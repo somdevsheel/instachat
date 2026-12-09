@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { postsApi } from '@instachat/shared';
 import PostCard from './PostCard.jsx';
 import { XIcon } from './icons.jsx';
+import Modal from './Modal.jsx';
 
 export default function PostDetailModal({ postId, onClose }) {
   const [post, setPost] = useState(null);
@@ -27,16 +28,14 @@ export default function PostDetailModal({ postId, onClose }) {
   }, [postId]);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card post-detail-modal" onClick={(e) => e.stopPropagation()}>
-        <button className="icon-button post-detail-close" onClick={onClose} aria-label="Close">
-          <XIcon size={18} />
-        </button>
+    <Modal onClose={onClose} className="post-detail-modal" label="Post">
+      <button className="icon-button post-detail-close" onClick={onClose} aria-label="Close">
+        <XIcon size={18} />
+      </button>
 
-        {loading && <div className="centered-message">Loading…</div>}
-        {!loading && error && <div className="centered-message">{error}</div>}
-        {!loading && !error && post && <PostCard post={post} />}
-      </div>
-    </div>
+      {loading && <div className="centered-message">Loading…</div>}
+      {!loading && error && <div className="centered-message">{error}</div>}
+      {!loading && !error && post && <PostCard post={post} />}
+    </Modal>
   );
 }

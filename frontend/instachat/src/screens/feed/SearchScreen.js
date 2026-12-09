@@ -200,7 +200,14 @@ const SearchScreen = ({ navigation }) => {
       edges={['top', 'bottom']}
     >
       <View style={styles.inner}>
-        <Text style={styles.title}>Discover</Text>
+        <View style={styles.titleRow}>
+          {navigation.canGoBack() && (
+            <TouchableOpacity onPress={() => navigation.goBack()} accessibilityLabel="Back" hitSlop={8}>
+              <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
+            </TouchableOpacity>
+          )}
+          <Text style={styles.title}>Discover</Text>
+        </View>
 
         <View style={styles.inputWrap}>
           <Ionicons name="search" size={16} color={colors.textFaint} />
@@ -210,6 +217,7 @@ const SearchScreen = ({ navigation }) => {
             style={styles.input}
             value={query}
             onChangeText={handleSearch}
+            autoFocus
             autoCapitalize="none"
             autoCorrect={false}
           />
@@ -299,11 +307,16 @@ const styles = StyleSheet.create({
     padding: 12,
   },
 
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 12,
+  },
   title: {
     color: colors.textPrimary,
     fontSize: 22,
     fontWeight: '700',
-    marginBottom: 12,
     marginLeft: 4,
   },
 

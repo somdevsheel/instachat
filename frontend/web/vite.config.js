@@ -57,7 +57,8 @@ const buildCsp = (env) => {
     "font-src 'self' https://fonts.gstatic.com",
     `img-src 'self' data: blob: ${media}`,
     `media-src 'self' blob: ${media}`,
-    `connect-src ${unique(["'self'", api, socket, socket && socket.replace(/^http/, 'ws'), bucket])}`,
+    // cdn: hls.js fetches reel playlists and segments (needs CORS on the CDN).
+    `connect-src ${unique(["'self'", api, socket, socket && socket.replace(/^http/, 'ws'), bucket, cdn])}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

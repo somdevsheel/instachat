@@ -162,7 +162,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: "center",
     paddingHorizontal: 16,
-    backgroundColor: "#fff",
+    backgroundColor: colors.bg,
   },
 
   title: {
@@ -170,15 +170,16 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
     marginBottom: 32,
     textAlign: "center",
-    color: "#000",
+    color: colors.textPrimary,
   },
 
   input: {
+    color: colors.textPrimary,
     width: "100%",
     padding: 14,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: "#DBDBDB",
+    borderColor: colors.border,
     borderRadius: 6,
     marginBottom: 14,
     fontSize: 16,

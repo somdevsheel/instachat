@@ -25,6 +25,45 @@ export const getFeed = async ({ filter, before, limit } = {}) => {
 };
 
 /* ======================================================
+   EXPLORE (ranked posts from people you don't follow)
+====================================================== */
+export const getExplore = async ({ before, limit } = {}) => {
+  const params = {};
+  if (before) params.before = before;
+  if (limit) params.limit = limit;
+  const res = await api.get('/feed/explore', { params });
+  if (!res?.data?.success) throw new Error('Failed to load Explore');
+  return res.data;
+};
+
+/* ======================================================
+   HASHTAG PAGE (newest first; postsCount on the first page)
+====================================================== */
+export const getTagPosts = async (tag, { before, limit } = {}) => {
+  const params = {};
+  if (before) params.before = before;
+  if (limit) params.limit = limit;
+  const res = await api.get(`/feed/tags/${encodeURIComponent(tag)}`, { params });
+  if (!res?.data?.success) throw new Error('Failed to load hashtag');
+  return res.data;
+};
+
+/* ======================================================
+   EDIT CAPTION (owner) / DELETE COMMENT (author or post owner)
+====================================================== */
+export const updatePost = async (postId, { caption }) => {
+  const res = await api.patch(`/feed/posts/${postId}`, { caption });
+  if (!res?.data?.success) throw new Error('Failed to update post');
+  return res.data;
+};
+
+export const deleteComment = async (commentId) => {
+  const res = await api.delete(`/feed/comments/${commentId}`);
+  if (!res?.data?.success) throw new Error('Failed to delete comment');
+  return res.data;
+};
+
+/* ======================================================
    CREATE POST
 ====================================================== */
 export const createPost = async (payload) => {
@@ -54,7 +93,7 @@ export const likePost = async (postId) => {
     if (!postId) {
       throw new Error('Post ID is required');
     }
-    const res = await api.put(`/feed/posts/${postId}/like`);
+    const res = await api.put(`/feed/posts/${postId}/like`, null, { holdWhenOffline: true });
     if (!res?.data?.success) {
       throw new Error('Like request failed');
     }
@@ -145,7 +184,7 @@ export const toggleSavePost = async (postId) => {
     if (!postId) {
       throw new Error('Post ID is required');
     }
-    const res = await api.put(`/feed/posts/${postId}/save`);
+    const res = await api.put(`/feed/posts/${postId}/save`, null, { holdWhenOffline: true });
     if (!res?.data?.success) {
       throw new Error('Save request failed');
     }
@@ -204,9 +243,9 @@ export const getSavedPosts = async () => {
 /* ======================================================
    TRENDING HASHTAGS
 ====================================================== */
-export const getTrending = async () => {
+export const getTrending = async ({ limit } = {}) => {
   try {
-    const res = await api.get('/feed/trending');
+    const res = await api.get('/feed/trending', { params: limit ? { limit } : {} });
     if (!res?.data?.success) {
       throw new Error('Failed to fetch trending hashtags');
     }
@@ -234,4 +273,16 @@ export const getReelsFeed = async () => {
     );
     throw err;
   }
+};
+
+/**
+ * One page of a user's posts, newest first: { data, nextCursor }.
+ * Start from a profile's postsNextCursor (the profile carries page one).
+ */
+export const getUserPostsPage = async (userId, { before, limit = 24 } = {}) => {
+  const params = { limit };
+  if (before) params.before = before;
+  const res = await api.get(`/feed/posts/user/${userId}`, { params });
+  if (!res?.data?.success) throw new Error('Failed to load posts');
+  return res.data;
 };

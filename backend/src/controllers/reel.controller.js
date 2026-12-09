@@ -1,6 +1,8 @@
+const analytics = require('../services/analytics.service');
+const { filterText } = require('../utils/wordFilter');
 const crypto = require('crypto');
 const getPagination = require('../utils/pagination');
-const { encodeCursor, decodeCursor, olderThan } = require('../utils/cursor');
+const { encodeCursor, decodeCursor, olderThan, parseLimit } = require('../utils/cursor');
 const { PutObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const s3Client = require('../config/s3Client');
@@ -8,11 +10,15 @@ const catchAsync = require('../utils/catchAsync');
 
 const Reel = require('../models/Reel');
 const Comment = require('../models/Comment');
+const Save = require('../models/save.model');
+const Message = require('../models/message.model');
+const MediaTranscode = require('../models/mediaTranscode.model');
 const User = require('../models/user.model'); // ⭐ Use User model instead
 const reelService = require('../services/reel.service');
 const graph = require('../services/graph.service');
 const access = require('../services/access.service');
 const engagement = require('../services/engagement.service');
+const ranking = require('../services/ranking.service');
 const contentDeletion = require('../services/contentDeletion.service');
 const mongoose = require('mongoose');
 const notificationService = require('../services/notification.service');
@@ -130,6 +136,8 @@ exports.createReel = catchAsync(async (req, res) => {
   await verifyUploadedMedia(videoKey, userId, 'video');
 
   const videoUrl = `${CDN_BASE_URL}/${videoKey}`;
+  // Transcoding starts on upload, so the HLS stream may already be done.
+  const transcode = await MediaTranscode.findOne({ videoKey, status: 'ready' }).select('hlsUrl').lean();
 
   logger.debug('🎬 Video URL:', videoUrl);
   logger.debug('🎬 CDN_BASE_URL:', CDN_BASE_URL);
@@ -138,6 +146,7 @@ exports.createReel = catchAsync(async (req, res) => {
     user: userId,
     videoKey,
     videoUrl,
+    ...(transcode?.hlsUrl ? { hlsUrl: transcode.hlsUrl } : {}),
     caption: caption || '',
     duration: duration || 0,
     // Only our own CDN, under the uploader's folder. An arbitrary URL
@@ -152,6 +161,7 @@ exports.createReel = catchAsync(async (req, res) => {
   });
 
   await reel.populate('user', 'username profilePicture');
+  analytics.track('reel_created', userId);
 
   logger.debug('✅ Reel created:', {
     id: reel._id,
@@ -273,6 +283,52 @@ exports.getReels = catchAsync(async (req, res) => {
     data: reelsWithStatus,
     nextCursor: hasMore ? encodeCursor(reels[reels.length - 1]) : null,
     hasMore,
+  });
+});
+
+/**
+ * ======================================================
+ * EXPLORE REELS
+ * GET /api/v1/reels/explore?before=&limit=
+ * ======================================================
+ * Ranked reels from accounts the viewer doesn't follow
+ * (services/ranking.service.js). Page with nextCursor as `before`.
+ */
+exports.getExploreReels = catchAsync(async (req, res) => {
+  const userId = req.user.id;
+  const limit = parseLimit(req.query.limit, { def: 30, max: 60 });
+  const before = typeof req.query.before === 'string' ? req.query.before : null;
+  res.set('Cache-Control', 'no-store, private');
+
+  const page = await ranking.getRankedPage(userId, { mode: 'explore_reels', cursor: before, limit });
+  if (!page) return res.status(200).json({ success: true, data: [], nextCursor: null, hasMore: false });
+
+  // Authors blocked or muted since the ranking was made drop out.
+  const excluded = new Set(await access.getFeedExcludedAuthorIds(userId));
+  const rows = await Reel.find({ _id: { $in: page.ids }, isActive: { $ne: false } })
+    .select('-likes -comments -videoKey')
+    .populate('user', 'username profilePicture')
+    .lean();
+  const byId = new Map(rows.map((r) => [r._id.toString(), r]));
+  const reels = page.ids
+    .map((id) => byId.get(id))
+    .filter((r) => r && r.user && !excluded.has(r.user._id.toString()));
+
+  const ids = reels.map((r) => r._id);
+  const [likedSet, savedSet] = await Promise.all([
+    engagement.likedIdSet(ids, userId),
+    engagement.savedIdSet(ids, userId),
+  ]);
+  res.status(200).json({
+    success: true,
+    data: reels.map((r) => ({
+      ...r,
+      isLiked: likedSet.has(r._id.toString()),
+      isSaved: savedSet.has(r._id.toString()),
+      user: { ...r.user, isFollowing: false },
+    })),
+    nextCursor: page.nextCursor,
+    hasMore: page.hasMore,
   });
 });
 
@@ -439,9 +495,10 @@ exports.toggleLike = catchAsync(async (req, res) => {
 exports.incrementView = catchAsync(async (req, res) => {
   const { reelId } = req.params;
 
-  await access.loadViewable(Reel, reelId, req.user.id);
+  const viewed = await access.loadViewable(Reel, reelId, req.user.id);
 
   const counted = await claimView(reelId, req.user.id);
+  if (counted) analytics.track('reel_view', req.user.id, { owner: viewed.user?._id || viewed.user });
   const reel = counted
     ? await Reel.findByIdAndUpdate(
         reelId,
@@ -559,9 +616,11 @@ exports.addComment = catchAsync(async (req, res) => {
   const comment = await Comment.create({
     reel: reelId,
     user: userId,
-    content: text.trim(),
+    // Abusive words are masked (utils/wordFilter.js).
+    content: filterText(text.trim()).text,
   });
   await Reel.updateOne({ _id: reelId }, { $inc: { commentsCount: 1 } });
+  analytics.track('comment_created', userId, { owner: reel.user?._id || reel.user, props: { on: 'reel' } });
   await comment.populate('user', 'username profilePicture');
   const newComment = toReelComment(comment.toObject());
 
@@ -678,5 +737,46 @@ exports.repostReel = catchAsync(async (req, res) => {
   res.status(201).json({
     success: true,
     data: { reelId, alreadyReposted },
+  });
+});
+
+/* ======================================================
+   INSIGHTS (owner only)
+   GET /reels/:reelId/insights
+====================================================== */
+exports.getReelInsights = catchAsync(async (req, res) => {
+  const { reelId } = req.params;
+  const userId = String(req.user.id);
+  if (!mongoose.isValidObjectId(reelId)) {
+    return res.status(404).json({ success: false, message: 'Reel not found' });
+  }
+  const reel = await Reel.findById(reelId)
+    .select('user likesCount commentsCount viewsCount createdAt')
+    .lean();
+  if (!reel || String(reel.user) !== userId) {
+    return res.status(404).json({ success: false, message: 'Reel not found' });
+  }
+
+  const [saves, reposts, shares] = await Promise.all([
+    Save.countDocuments({ target: reel._id, kind: 'Reel' }),
+    User.countDocuments({ 'repostedReels.reel': reel._id }),
+    Message.countDocuments({ sharedReel: reel._id, deletedForEveryone: { $ne: true } }),
+  ]);
+  const views = reel.viewsCount || 0;
+  const interactions = (reel.likesCount || 0) + (reel.commentsCount || 0) + saves + reposts + shares;
+
+  res.status(200).json({
+    success: true,
+    data: {
+      postedAt: reel.createdAt,
+      views,
+      likes: reel.likesCount || 0,
+      comments: reel.commentsCount || 0,
+      saves,
+      reposts,
+      shares,
+      // Interactions per view, 0–1 (null before anyone has watched).
+      engagementRate: views ? Math.min(1, interactions / views) : null,
+    },
   });
 });

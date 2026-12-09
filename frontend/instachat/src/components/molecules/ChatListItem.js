@@ -8,6 +8,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
 import { avatarSource } from '../../utils/avatar';
+import { chatTitle, lastMessagePreview } from '@instachat/shared/src/utils/chatDisplay';
 
 const compactTimeAgo = (dateString) => {
   if (!dateString) return '';
@@ -69,6 +70,16 @@ const ChatListItem = ({ chat, otherUser, currentUserId, onPress }) => {
     }
   }
 
+  // Groups: "ann: hi" previews, the group's name, two member avatars.
+  const isGroup = !!chat.isGroup;
+  const groupMembers = isGroup
+    ? (chat.participants || []).filter(p => p._id !== currentUserId).slice(0, 2)
+    : [];
+  if (isGroup && lastMessage) {
+    previewText = lastMessagePreview(chat, currentUserId);
+  }
+  const title = isGroup ? chatTitle(chat, currentUserId) : otherUser?.username || 'User';
+
   /* =========================
      TIME / UNREAD
   ========================= */
@@ -79,19 +90,31 @@ const ChatListItem = ({ chat, otherUser, currentUserId, onPress }) => {
   return (
     <TouchableOpacity style={styles.row} activeOpacity={0.7} onPress={onPress}>
       {/* Avatar */}
-      <View style={styles.avatarWrap}>
-        <Image
-          source={avatarSource(otherUser?.profilePicture)}
-          style={styles.avatar}
-        />
-        {otherUser?.online && <View style={styles.onlineDot} />}
-      </View>
+      {isGroup ? (
+        <View style={[styles.avatarWrap, styles.groupAvatar]}>
+          {groupMembers.map((m, i) => (
+            <Image
+              key={m._id}
+              source={avatarSource(m.profilePicture)}
+              style={[styles.groupAvatarImg, i === 0 ? styles.groupAvatarBack : styles.groupAvatarFront]}
+            />
+          ))}
+        </View>
+      ) : (
+        <View style={styles.avatarWrap}>
+          <Image
+            source={avatarSource(otherUser?.profilePicture)}
+            style={styles.avatar}
+          />
+          {otherUser?.online && <View style={styles.onlineDot} />}
+        </View>
+      )}
 
       {/* Content */}
       <View style={styles.middle}>
         <View style={styles.topLine}>
           <Text style={styles.username} numberOfLines={1}>
-            {otherUser?.username || 'User'}
+            {title}
           </Text>
           {!!timeText && (
             <Text style={[styles.time, isUnread && styles.timeUnread]}>
@@ -145,6 +168,16 @@ const styles = StyleSheet.create({
   avatarWrap: {
     marginRight: 12,
   },
+  groupAvatar: { width: 52, height: 52 },
+  groupAvatarImg: {
+    position: 'absolute',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.surfaceRaised,
+  },
+  groupAvatarBack: { top: 0, left: 0 },
+  groupAvatarFront: { right: 0, bottom: 0, borderWidth: 2, borderColor: colors.bg },
   avatar: {
     width: 52,
     height: 52,

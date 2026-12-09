@@ -1,25 +1,33 @@
 import React, { useState } from 'react';
 import { useDispatch } from 'react-redux';
-import { deleteMessage } from '@instachat/shared';
+import { deleteMessage, reactToMessage, MESSAGE_REACTIONS } from '@instachat/shared';
 import { MoreHorizontalIcon } from './icons.jsx';
 
-export default function MessageMenu({ message, isMine }) {
+/**
+ * Per-message actions: react, reply, unsend (mine; undoable, handled by
+ * the page) and delete for me.
+ */
+export default function MessageMenu({ message, isMine, myReaction, onReply, onUnsend }) {
   const dispatch = useDispatch();
   const [open, setOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  const handleDelete = async (mode) => {
-    const confirmText =
-      mode === 'everyone'
-        ? "Delete this message for everyone? This can't be undone."
-        : 'Delete this message for you?';
-    if (!window.confirm(confirmText)) return;
-
-    setDeleting(true);
-    const result = await dispatch(deleteMessage({ messageId: message._id, mode }));
-    setDeleting(false);
+  const react = async (emoji) => {
     setOpen(false);
+    const result = await dispatch(
+      reactToMessage({ messageId: message._id, emoji: emoji === myReaction ? null : emoji })
+    );
+    if (!reactToMessage.fulfilled.match(result)) {
+      window.alert(result.payload || 'Failed to react');
+    }
+  };
 
+  const deleteForMe = async () => {
+    if (!window.confirm('Delete this message for you?')) return;
+    setBusy(true);
+    const result = await dispatch(deleteMessage({ messageId: message._id, mode: 'me' }));
+    setBusy(false);
+    setOpen(false);
     if (!deleteMessage.fulfilled.match(result)) {
       window.alert(result.payload || 'Failed to delete message');
     }
@@ -32,7 +40,7 @@ export default function MessageMenu({ message, isMine }) {
         className="icon-button"
         aria-label="Message options"
         onClick={() => setOpen((v) => !v)}
-        disabled={deleting}
+        disabled={busy}
       >
         <MoreHorizontalIcon />
       </button>
@@ -40,21 +48,42 @@ export default function MessageMenu({ message, isMine }) {
       {open && (
         <>
           <div className="post-menu-backdrop" onClick={() => setOpen(false)} />
-          <div className="post-menu-dropdown">
+          <div className={`post-menu-dropdown ${isMine ? '' : 'align-left'}`}>
+            <div className="reaction-picker" role="group" aria-label="React">
+              {MESSAGE_REACTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  className={`reaction-option ${emoji === myReaction ? 'selected' : ''}`}
+                  onClick={() => react(emoji)}
+                  aria-label={emoji === myReaction ? `Remove ${emoji}` : `React ${emoji}`}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+            <button
+              className="post-menu-item"
+              onClick={() => {
+                setOpen(false);
+                onReply(message);
+              }}
+            >
+              Reply
+            </button>
             {isMine && (
               <button
                 className="post-menu-item danger"
-                onClick={() => handleDelete('everyone')}
-                disabled={deleting}
+                onClick={() => {
+                  setOpen(false);
+                  onUnsend(message);
+                }}
+                disabled={busy}
               >
-                Delete for everyone
+                Unsend
               </button>
             )}
-            <button
-              className="post-menu-item danger"
-              onClick={() => handleDelete('me')}
-              disabled={deleting}
-            >
+            <button className="post-menu-item danger" onClick={deleteForMe} disabled={busy}>
               Delete for me
             </button>
           </div>

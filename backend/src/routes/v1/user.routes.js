@@ -21,10 +21,17 @@ router.get('/search', protect, userController.searchUsers);
 router.get('/suggestions', protect, userController.getSuggestedUsers);
 
 /* ==============================
+   CREATOR INSIGHTS (own account)
+============================== */
+
+router.get('/me/insights', protect, require('../../controllers/analytics.controller').myInsights);
+
+/* ==============================
    PROFILE
 ============================== */
 
 router.get('/profile/:username', protect, userController.getUserProfile);
+router.get('/about/:username', protect, userController.getAccountAbout);
 
 router.put(
   '/update',

@@ -114,3 +114,40 @@ export const markAllAsRead = async () => {
     throw error;
   }
 };
+/**
+ * ============================
+ * GROUP CHATS
+ * ============================
+ * Create: name is optional; userIds needs at least two people you follow
+ * or who follow you. The rest are admin-only, except leaving
+ * (removeGroupMember with your own id).
+ */
+export const createGroup = async ({ name, userIds }) => {
+  const res = await api.post('/chats/groups', { name, userIds });
+  return res.data;
+};
+
+export const getChatDetails = async (chatId) => {
+  const res = await api.get(`/chats/${chatId}/details`);
+  return res.data;
+};
+
+export const renameGroup = async (chatId, name) => {
+  const res = await api.patch(`/chats/${chatId}/group`, { name });
+  return res.data;
+};
+
+export const addGroupMembers = async (chatId, userIds) => {
+  const res = await api.post(`/chats/${chatId}/members`, { userIds });
+  return res.data;
+};
+
+export const removeGroupMember = async (chatId, userId) => {
+  const res = await api.delete(`/chats/${chatId}/members/${userId}`);
+  return res.data;
+};
+
+export const setGroupAdmin = async (chatId, userId, admin) => {
+  const res = await api.put(`/chats/${chatId}/admins/${userId}`, { admin });
+  return res.data;
+};

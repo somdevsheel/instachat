@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
 import { postsApi, fetchFeed } from '@instachat/shared';
 import { MoreHorizontalIcon } from './icons.jsx';
 import ReportModal from './ReportModal.jsx';
+import { copyText, postUrl } from '../utils/links.js';
 
-export default function PostMenu({ post }) {
+export default function PostMenu({ post, onEdit }) {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { user } = useSelector((state) => state.auth);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -42,10 +45,41 @@ export default function PostMenu({ post }) {
         <>
           <div className="post-menu-backdrop" onClick={() => setOpen(false)} />
           <div className="post-menu-dropdown">
+            <button
+              className="post-menu-item"
+              onClick={async () => {
+                setOpen(false);
+                await copyText(postUrl(post._id));
+              }}
+            >
+              Copy link
+            </button>
+            <button
+              className="post-menu-item"
+              onClick={() => {
+                setOpen(false);
+                navigate(`/p/${post._id}`);
+              }}
+            >
+              Go to post
+            </button>
             {isOwnPost ? (
-              <button className="post-menu-item danger" onClick={handleDelete} disabled={deleting}>
-                {deleting ? 'Deleting…' : 'Delete post'}
-              </button>
+              <>
+                {onEdit && (
+                  <button
+                    className="post-menu-item"
+                    onClick={() => {
+                      setOpen(false);
+                      onEdit();
+                    }}
+                  >
+                    Edit
+                  </button>
+                )}
+                <button className="post-menu-item danger" onClick={handleDelete} disabled={deleting}>
+                  {deleting ? 'Deleting…' : 'Delete post'}
+                </button>
+              </>
             ) : (
               <button
                 className="post-menu-item"

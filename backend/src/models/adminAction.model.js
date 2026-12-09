@@ -25,6 +25,7 @@ const ACTIONS = [
   'report.warn_user',
   'report.suspend_user',
   'report.ban_user',
+  'report.assign',
 ];
 
 const TARGET_TYPES = ['user', 'post', 'reel', 'story', 'comment', 'report'];

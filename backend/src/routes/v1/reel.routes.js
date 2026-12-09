@@ -22,6 +22,9 @@ router.post('/presign', protect, reelController.getPresignedUrl);
 ========================= */
 router.get('/feed', protect, reelController.getReels);
 
+// Ranked reels from accounts you don't follow (before /:reelId)
+router.get('/explore', protect, reelController.getExploreReels);
+
 /* =========================
    USER REELS
 ========================= */
@@ -38,6 +41,7 @@ router.get('/saved', protect, reelController.getSavedReels);
 ========================= */
 router.post('/', protect, reelController.createReel);
 router.get('/:reelId', protect, reelController.getReel);
+router.get('/:reelId/insights', protect, reelController.getReelInsights);
 router.delete('/:reelId', protect, reelController.deleteReel);
 
 /* =========================

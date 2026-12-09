@@ -2,10 +2,12 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Flag, Trash2, Ban, ShieldOff, AlertTriangle, CheckCircle,
   XCircle, Eye, Image, Film, CircleDot, MessageCircle, User,
-  X, Play, Pause, Volume2, VolumeX, Maximize,
+  X, Play, Pause, Volume2, VolumeX, Maximize, Bot, UserCheck, UserMinus,
 } from 'lucide-react';
 import { reportsApi } from '../services/api';
-import { Report, Pagination } from '../types';
+import { Report, Pagination, AdminUserLite } from '../types';
+import { useSelection, SelectBox, BulkBar } from '../components/Bulk';
+import { useAuth } from '../context/AuthContext';
 import {
   PageHeader, Pagination as PaginationUI,
   LoadingState, EmptyState, Avatar, StatusBadge, ConfirmModal,
@@ -23,8 +25,17 @@ const TARGET_ICONS: Record<string, any> = {
 export default function ReportsPage() {
   const [reports, setReports] = useState<Report[]>([]);
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 20, total: 0, pages: 0 });
-  const [statusFilter, setStatusFilter] = useState('pending');
+  const [statusFilter, setStatusFilter] = useState('open');
   const [typeFilter, setTypeFilter] = useState('');
+  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
+  const [admins, setAdmins] = useState<AdminUserLite[]>([]);
+  const { user: me } = useAuth();
+  const selection = useSelection(reports.filter((r) => r.status === 'pending' || r.status === 'reviewing').map((r) => r._id));
+
+  useEffect(() => {
+    reportsApi.getAdmins().then((res) => setAdmins(res.data.data)).catch(() => {});
+  }, []);
   const [loading, setLoading] = useState(true);
   const [actionModal, setActionModal] = useState<{ report: Report; action: string } | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -42,12 +53,24 @@ export default function ReportsPage() {
       const params: Record<string, any> = { page, limit: 20 };
       if (statusFilter) params.status = statusFilter;
       if (typeFilter) params.targetType = typeFilter;
+      if (assigneeFilter) params.assignee = assigneeFilter;
+      if (sourceFilter) params.source = sourceFilter;
       const res = await reportsApi.getAll(params);
       setReports(res.data.data);
       setPagination(res.data.pagination);
     } catch (err) { console.error(err); }
     finally { setLoading(false); }
-  }, [statusFilter, typeFilter]);
+  }, [statusFilter, typeFilter, assigneeFilter, sourceFilter]);
+
+  const assign = async (report: Report, assignee: string | null) => {
+    try {
+      const res = await reportsApi.assign(report._id, assignee);
+      setReports((list) => list.map((r) => (r._id === report._id ? { ...r, ...res.data.data } : r)));
+    } catch (err) {
+      const e = err as { response?: { data?: { message?: string } } };
+      alert(e.response?.data?.message || 'Could not assign');
+    }
+  };
 
   useEffect(() => { fetchReports(1); }, [fetchReports]);
 
@@ -127,6 +150,7 @@ export default function ReportsPage() {
       {/* Filters */}
       <div className="flex items-center gap-3 mb-5">
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="input w-40">
+          <option value="open">Open (pending + reviewing)</option>
           <option value="">All Status</option>
           <option value="pending">Pending</option>
           <option value="reviewing">Reviewing</option>
@@ -141,7 +165,40 @@ export default function ReportsPage() {
           <option value="comment">Comments</option>
           <option value="user">Users</option>
         </select>
+        <select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)} className="input w-44" aria-label="Assignee">
+          <option value="">Anyone</option>
+          <option value="me">Assigned to me</option>
+          <option value="unassigned">Unassigned</option>
+          {admins.filter((a) => a._id !== me?._id).map((a) => (
+            <option key={a._id} value={a._id}>@{a.username}</option>
+          ))}
+        </select>
+        <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="input w-40" aria-label="Source">
+          <option value="">All sources</option>
+          <option value="user">User reports</option>
+          <option value="auto">Automatic scan</option>
+        </select>
       </div>
+
+      <BulkBar
+        type="reports"
+        selection={selection}
+        noteField="adminNotes"
+        onDone={() => fetchReports(pagination.page)}
+        options={[
+          { action: 'assign_me', label: 'Assign to me', icon: <UserCheck className="w-3.5 h-3.5" /> },
+          { action: 'unassign', label: 'Unassign', icon: <UserMinus className="w-3.5 h-3.5" /> },
+          { action: 'dismiss', label: 'Dismiss', icon: <XCircle className="w-3.5 h-3.5" />, confirm: 'These reports will be dismissed. No action will be taken.' },
+          { action: 'warn_user', label: 'Warn users', icon: <AlertTriangle className="w-3.5 h-3.5" />, confirm: 'Each reported user gets a warning and a strike.' },
+          { action: 'remove_content', label: 'Remove content', icon: <Trash2 className="w-3.5 h-3.5" />, danger: true, confirm: 'The reported content will be permanently deleted, and each owner gets a strike.' },
+        ]}
+      />
+      {selection.ids.length === 0 && reports.some((r) => r.status === 'pending' || r.status === 'reviewing') && (
+        <label className="flex items-center gap-2 text-xs text-muted mb-2 px-1">
+          <SelectBox checked={selection.allSelected} onChange={selection.toggleAll} label="Select all open reports on this page" />
+          Select all on this page
+        </label>
+      )}
 
       <div className="card overflow-hidden">
         {loading ? <LoadingState /> : reports.length === 0 ? (
@@ -150,22 +207,39 @@ export default function ReportsPage() {
           <div className="divide-y" style={{ borderColor: 'var(--border-secondary)' }}>
             {reports.map((report) => {
               const TargetIcon = TARGET_ICONS[report.targetType] || Flag;
-              const isPending = report.status === 'pending';
+              const isPending = report.status === 'pending' || report.status === 'reviewing';
+              const isAuto = report.source === 'auto';
 
               return (
                 <div key={report._id} className="px-5 py-4 hover:bg-hover transition-colors">
                   <div className="flex items-start gap-4">
-                    <Avatar src={report.reporter?.profilePicture} name={report.reporter?.username || '?'} size="sm" />
+                    {isPending && (
+                      <div className="pt-2">
+                        <SelectBox checked={selection.isSelected(report._id)} onChange={() => selection.toggle(report._id)} label={`Select report ${report._id}`} />
+                      </div>
+                    )}
+                    {isAuto ? (
+                      <div className="w-8 h-8 rounded-full bg-hover flex items-center justify-center flex-shrink-0"><Bot className="w-4 h-4 text-muted" /></div>
+                    ) : (
+                      <Avatar src={report.reporter?.profilePicture} name={report.reporter?.username || '?'} size="sm" />
+                    )}
 
                     <div className="flex-1 min-w-0">
                       {/* Header */}
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="text-sm font-medium text-heading">@{report.reporter?.username}</span>
-                        <span className="text-muted text-xs">reported a</span>
+                        <span className="text-sm font-medium text-heading">
+                          {isAuto ? 'Automatic scan' : `@${report.reporter?.username || 'deleted account'}`}
+                        </span>
+                        <span className="text-muted text-xs">{isAuto ? 'flagged a' : 'reported a'}</span>
                         <span className="badge" style={{ background: 'var(--bg-hover)', color: 'var(--text-primary)', border: '1px solid var(--border-primary)' }}>
                           <TargetIcon className="w-3 h-3 mr-1" /> {report.targetType}
                         </span>
                         <StatusBadge status={report.status} />
+                        {report.assignedTo && (
+                          <span className="badge border bg-blue-500/10 text-blue-500 border-blue-500/20">
+                            <UserCheck className="w-3 h-3 mr-1" /> @{report.assignedTo.username}
+                          </span>
+                        )}
                         <span className="text-[10px] text-faint ml-auto">{timeAgo(report.createdAt)}</span>
                       </div>
 
@@ -264,7 +338,27 @@ export default function ReportsPage() {
 
                       {/* Actions (pending reports only) */}
                       {isPending && (
-                        <div className="flex items-center gap-2 mt-3">
+                        <div className="flex flex-wrap items-center gap-2 mt-3">
+                          {report.assignedTo?._id === me?._id ? (
+                            <button onClick={() => assign(report, null)} className="btn btn-ghost text-xs py-1.5 px-3">
+                              <UserMinus className="w-3.5 h-3.5" /> Unassign
+                            </button>
+                          ) : (
+                            <button onClick={() => assign(report, 'me')} className="btn btn-ghost text-xs py-1.5 px-3">
+                              <UserCheck className="w-3.5 h-3.5" /> {report.assignedTo ? 'Take over' : 'Assign to me'}
+                            </button>
+                          )}
+                          <select
+                            className="input text-xs py-1 w-36"
+                            aria-label="Assign to"
+                            value=""
+                            onChange={(e) => e.target.value && assign(report, e.target.value)}
+                          >
+                            <option value="">Assign to…</option>
+                            {admins.map((a) => (
+                              <option key={a._id} value={a._id}>@{a.username}</option>
+                            ))}
+                          </select>
                           <button onClick={() => setActionModal({ report, action: 'dismiss' })} className="btn btn-ghost text-xs py-1.5 px-3">
                             <XCircle className="w-3.5 h-3.5" /> Dismiss
                           </button>

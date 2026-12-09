@@ -1,11 +1,16 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Navigate, Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { loginUser, verify2FA, clear2FA } from '@instachat/shared';
 
 export default function LoginPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Where to go after signing in: the page that sent us here (a shared
+  // /p/… link, say), else the feed. Only same-site paths.
+  const from = location.state?.from;
+  const returnTo = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : '/';
   const { requires2FA, twoFactorEmail, twoFactorTempUserId, isAuthenticated } =
     useSelector((state) => state.auth);
 
@@ -16,7 +21,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   if (isAuthenticated) {
-    navigate('/', { replace: true });
+    return <Navigate to={returnTo} replace />;
   }
 
   const handleLogin = async (e) => {
@@ -49,7 +54,7 @@ export default function LoginPage() {
     if (verify2FA.rejected.match(result)) {
       setError(result.payload || 'Verification failed');
     } else {
-      navigate('/', { replace: true });
+      navigate(returnTo, { replace: true });
     }
   };
 
@@ -103,6 +108,9 @@ export default function LoginPage() {
           <h1>Nebula</h1>
         </div>
         {error && <div className="auth-error">{error}</div>}
+        {!error && location.state?.notice && (
+          <div className="auth-info" role="status">{location.state.notice}</div>
+        )}
         <form onSubmit={handleLogin}>
           <input
             type="email"
@@ -122,6 +130,9 @@ export default function LoginPage() {
             {submitting ? 'Signing in…' : 'Log In'}
           </button>
         </form>
+        <div className="auth-forgot">
+          <Link to="/forgot-password">Forgot password?</Link>
+        </div>
         <div className="auth-switch">
           Don't have an account? <Link to="/signup">Sign up</Link>
         </div>

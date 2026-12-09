@@ -1,9 +1,11 @@
+const { filterText } = require('../utils/wordFilter');
 const Post = require('../models/Post');
 const Comment = require('../models/Comment');
 const Reel = require('../models/Reel');
 const graph = require('./graph.service');
 const access = require('./access.service');
 const engagement = require('./engagement.service');
+const ranking = require('./ranking.service');
 const str = require('../utils/str');
 const { encodeCursor, decodeCursor, olderThan } = require('../utils/cursor');
 
@@ -41,13 +43,122 @@ const createPost = async (postBody) => {
  * offset form, kept for app builds that predate cursors.
  * ======================================================
  */
+/** Like flags, saved flags and hidden-repost redaction for a page of posts. */
+const decorate = async (rows, currentUserId, hidden) => {
+  let posts = access.redactHiddenReposts(rows, hidden);
+  if (currentUserId) {
+    const savedSet = await engagement.savedIdSet(posts.map((p) => p._id), currentUserId);
+    posts = (await withLikeFlags(posts, currentUserId)).map((post) => ({
+      ...post,
+      isSaved: savedSet.has(post._id.toString()),
+    }));
+  }
+  return posts;
+};
+
+/**
+ * One page of a ranked feed (services/ranking.service.js): the ranked ids,
+ * loaded and decorated, in ranked order. Posts deleted since the ranking
+ * was made, or whose author the viewer has since blocked or muted, are
+ * dropped. Returns null when there is nothing to rank.
+ */
+const queryRankedPosts = async ({ mode, limit, before, currentUserId }) => {
+  const page = await ranking.getRankedPage(currentUserId, { mode, cursor: before, limit });
+  if (!page) return null;
+
+  const [hidden, excluded] = await Promise.all([
+    access.getHiddenAuthorIds(currentUserId),
+    access.getFeedExcludedAuthorIds(currentUserId),
+  ]);
+  const excludedSet = new Set(excluded);
+  const rows = await Post.find({ _id: { $in: page.ids } })
+    .select(HIDDEN_FIELDS)
+    .populate('user', 'username name profilePicture')
+    .populate(REPOST_POPULATE)
+    .lean();
+  const byId = new Map(rows.map((r) => [r._id.toString(), r]));
+  const ordered = page.ids
+    .map((id) => byId.get(id))
+    .filter((p) => p && !excludedSet.has(String(p.user?._id || p.user)));
+
+  return {
+    posts: await decorate(ordered, currentUserId, hidden),
+    nextCursor: page.nextCursor,
+    hasMore: page.hasMore,
+  };
+};
+
+/**
+ * Explore: ranked posts with media from people the viewer doesn't follow.
+ */
+const queryExplore = async ({ limit = 30, before = null, currentUserId }) =>
+  (await queryRankedPosts({ mode: 'explore', limit, before, currentUserId })) || {
+    posts: [],
+    nextCursor: null,
+    hasMore: false,
+  };
+
+/** A hashtag as stored in Post.hashtags, or null if it isn't a valid one. */
+const normalizeTag = (raw) => {
+  const tag = String(raw || '').replace(/^#/, '').toLowerCase();
+  return /^[a-z0-9_]{1,100}$/.test(tag) ? tag : null;
+};
+
+/**
+ * Posts with a hashtag, newest first, for /tags/:tag. Same visibility as
+ * feeds (no blocked, muted or private-not-followed authors). `postsCount`
+ * (first page only) counts every post with the tag.
+ */
+const queryTagPosts = async ({ tag, limit = 30, before = null, currentUserId }) => {
+  const [hidden, excluded] = await Promise.all([
+    access.getHiddenAuthorIds(currentUserId),
+    access.getFeedExcludedAuthorIds(currentUserId),
+  ]);
+  const query = { hashtags: tag, ...(excluded.length ? { user: { $nin: excluded } } : {}) };
+  const cursor = decodeCursor(before);
+  if (cursor) Object.assign(query, olderThan(cursor));
+
+  const [rows, postsCount] = await Promise.all([
+    Post.find(query)
+      .select(HIDDEN_FIELDS)
+      .populate('user', 'username name profilePicture')
+      .populate(REPOST_POPULATE)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit + 1)
+      .lean(),
+    cursor ? null : Post.countDocuments({ hashtags: tag }),
+  ]);
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  return {
+    posts: await decorate(pageRows, currentUserId, hidden),
+    nextCursor: hasMore ? encodeCursor(pageRows[pageRows.length - 1]) : null,
+    hasMore,
+    ...(postsCount === null ? {} : { postsCount }),
+  };
+};
+
 const queryPosts = async ({
   limit = 10,
   page = 1,
   before = null,
   currentUserId = null,
   filter = 'for_you',
+  legacyPaging = false,
 } = {}) => {
+  // "For You" is ranked, except for app builds that page with ?page=
+  // and once the ranked posts run out (then `before` is a timestamp cursor
+  // and the newest-first path below continues).
+  if (
+    filter === 'for_you' &&
+    currentUserId &&
+    !legacyPaging &&
+    (!before || ranking.isRankCursor(before))
+  ) {
+    const ranked = await queryRankedPosts({ mode: 'for_you', limit, before, currentUserId });
+    if (ranked) return ranked;
+  }
+
   const query = {};
   if (filter === 'following' && currentUserId) {
     query.user = { $in: [...(await graph.getFollowingIds(currentUserId)), currentUserId] };
@@ -78,16 +189,7 @@ const queryPosts = async ({
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
   const nextCursor = hasMore ? encodeCursor(pageRows[pageRows.length - 1]) : null;
 
-  let posts = access.redactHiddenReposts(pageRows, hidden);
-
-  if (currentUserId) {
-    const savedSet = await engagement.savedIdSet(posts.map((p) => p._id), currentUserId);
-    posts = (await withLikeFlags(posts, currentUserId)).map((post) => ({
-      ...post,
-      isSaved: savedSet.has(post._id.toString()),
-    }));
-  }
-
+  const posts = await decorate(pageRows, currentUserId, hidden);
   return { posts, nextCursor, hasMore };
 };
 
@@ -183,13 +285,20 @@ const repostContent = async (contentId, contentType, userId, caption = '') => {
  * GET USER POSTS
  * ======================================================
  */
-const getUserPosts = async (userId, currentUserId = null) => {
-  let posts = await Post.find({ user: userId })
+/**
+ * A user's posts, newest first. With `page` ({ before, limit }) returns
+ * one keyset page; without it, everything (older clients).
+ */
+const getUserPosts = async (userId, currentUserId = null, page = null) => {
+  const filter = { user: userId };
+  if (page?.before) Object.assign(filter, olderThan(page.before));
+  let query = Post.find(filter)
     .select(HIDDEN_FIELDS)
     .populate('user', 'username name profilePicture')
     .populate(REPOST_POPULATE)
-    .sort({ createdAt: -1 })
-    .lean();
+    .sort({ createdAt: -1, _id: -1 });
+  if (page?.limit) query = query.limit(page.limit);
+  let posts = await query.lean();
 
   if (!currentUserId) return posts;
 
@@ -228,7 +337,8 @@ const addComment = async (postId, commentData) => {
   const comment = await Comment.create({
     post: postId,
     user: commentData.user,
-    content: commentData.content,
+    // Abusive words are masked (utils/wordFilter.js).
+    content: filterText(commentData.content).text,
     replyTo,
     mentions: commentData.mentions || [],
   });
@@ -335,6 +445,9 @@ module.exports = {
   withLikeFlags,
   createPost,
   queryPosts,
+  queryExplore,
+  queryTagPosts,
+  normalizeTag,
   getPostById,
   deletePostById,
   toggleLike,

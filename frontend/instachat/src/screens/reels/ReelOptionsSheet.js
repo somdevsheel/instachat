@@ -25,6 +25,8 @@ const ReelOptionsSheet = ({
   onUnfollow,
   onCopyLink,
   onShare,
+  onInsights,
+  onAbout,
   username,
 }) => {
   const slideAnim = React.useRef(new Animated.Value(SCREEN_HEIGHT)).current;
@@ -131,13 +133,13 @@ const ReelOptionsSheet = ({
     },
     {
       icon: 'link-outline',
-      label: 'Copy Link',
+      label: 'Share link',
       onPress: () => handleAction(onCopyLink),
     },
     {
       icon: 'analytics-outline',
-      label: 'View Insights',
-      onPress: () => handleAction(() => Alert.alert('Coming soon', 'Insights feature is coming soon!')),
+      label: 'View insights',
+      onPress: () => handleAction(onInsights),
     },
   ];
 
@@ -167,13 +169,13 @@ const ReelOptionsSheet = ({
     },
     {
       icon: 'link-outline',
-      label: 'Copy Link',
+      label: 'Share link',
       onPress: () => handleAction(onCopyLink),
     },
     {
       icon: 'information-circle-outline',
       label: 'About this account',
-      onPress: () => handleAction(() => Alert.alert('Coming soon', 'Account info feature is coming soon!')),
+      onPress: () => handleAction(onAbout),
     },
   ];
 
@@ -308,7 +310,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   destructiveText: {
-    color: '#FF3B30',
+    color: colors.danger,
   },
   cancelButton: {
     marginTop: 12,

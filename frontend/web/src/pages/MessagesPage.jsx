@@ -1,18 +1,25 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { fetchChats } from '@instachat/shared';
+import { fetchChats, chatTitle, otherParticipant, lastMessagePreview } from '@instachat/shared';
 import Avatar from '../components/Avatar.jsx';
+import NewGroupModal from '../components/NewGroupModal.jsx';
 import { timeAgo } from '../utils/timeAgo.js';
+import EmptyState from '../components/EmptyState.jsx';
+import { ListSkeleton } from '../components/Skeleton.jsx';
+import { MessagesIcon } from '../components/icons.jsx';
 
-function previewText(lastMessage) {
-  if (!lastMessage) return 'Start a conversation';
-  if (lastMessage.text?.trim()) return lastMessage.text;
-  if (lastMessage.type === 'shared_post') return 'Shared a post';
-  if (lastMessage.type === 'shared_reel') return 'Shared a reel';
-  if (lastMessage.type === 'image') return 'Photo';
-  if (lastMessage.type === 'video') return 'Video';
-  return 'Start a conversation';
+/** Two overlapping member avatars for a group. */
+export function GroupAvatar({ chat, myId, size = 48 }) {
+  const others = (chat.participants || []).filter((p) => p._id !== myId).slice(0, 2);
+  const small = Math.round(size * 0.7);
+  return (
+    <span className="group-avatar" style={{ width: size, height: size }}>
+      {others.map((p) => (
+        <Avatar key={p._id} src={p.profilePicture} username={p.username} size={small} />
+      ))}
+    </span>
+  );
 }
 
 export default function MessagesPage() {
@@ -20,6 +27,7 @@ export default function MessagesPage() {
   const navigate = useNavigate();
   const { chats, chatsLoading, error } = useSelector((state) => state.chat);
   const { user } = useSelector((state) => state.auth);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     dispatch(fetchChats());
@@ -27,18 +35,31 @@ export default function MessagesPage() {
 
   return (
     <div className="messages-page">
-      <h2 className="page-title">Messages</h2>
+      <div className="messages-header">
+        <h2 className="page-title">Messages</h2>
+        <button type="button" className="follow-button secondary" onClick={() => setCreating(true)}>
+          New group
+        </button>
+      </div>
 
-      {chatsLoading && <div className="centered-message">Loading chats…</div>}
-      {error && <div className="centered-message">{error}</div>}
+      {chatsLoading && chats.length === 0 && <ListSkeleton />}
+      {!chatsLoading && error && chats.length === 0 && (
+        <EmptyState tone="error" title="Couldn't load your messages" body={error} onRetry={() => dispatch(fetchChats())} />
+      )}
       {!chatsLoading && !error && chats.length === 0 && (
-        <div className="centered-message">No conversations yet. Find people in Search.</div>
+        <EmptyState
+          icon={<MessagesIcon />}
+          title="No conversations yet"
+          body="Message someone from their profile, or start a group."
+          action={{ to: '/search', label: 'Find people' }}
+        />
       )}
 
       <ul className="chat-list">
         {chats.map((chat) => {
-          const other = chat.participants?.find((p) => p._id !== user?._id);
-          if (!other) return null;
+          const other = otherParticipant(chat, user?._id);
+          if (!chat.isGroup && !other) return null;
+          const title = chatTitle(chat, user?._id);
 
           return (
             <li key={chat._id}>
@@ -46,15 +67,22 @@ export default function MessagesPage() {
                 className="chat-list-item"
                 onClick={() =>
                   navigate(`/messages/${chat._id}`, {
-                    state: { receiverId: other._id, username: other.username },
+                    state: chat.isGroup ? {} : { receiverId: other._id, username: other.username },
                   })
                 }
               >
-                <Avatar src={other.profilePicture} username={other.username} size={48} />
+                {chat.isGroup ? (
+                  <GroupAvatar chat={chat} myId={user?._id} />
+                ) : (
+                  <span className="avatar-presence">
+                    <Avatar src={other.profilePicture} username={other.username} size={48} />
+                    {other.online && <span className="online-dot" aria-label="Active now" />}
+                  </span>
+                )}
                 <div className="chat-list-item-body">
-                  <div className="post-username">{other.username}</div>
-                  <div className="chat-preview">
-                    {previewText(chat.lastMessage)}
+                  <div className="post-username">{title}</div>
+                  <div className={`chat-preview ${chat.unreadCount ? 'unread' : ''}`}>
+                    {lastMessagePreview(chat, user?._id) || 'Start a conversation'}
                   </div>
                 </div>
                 {chat.lastMessage?.createdAt && (
@@ -65,6 +93,8 @@ export default function MessagesPage() {
           );
         })}
       </ul>
+
+      {creating && <NewGroupModal onClose={() => setCreating(false)} />}
     </div>
   );
 }

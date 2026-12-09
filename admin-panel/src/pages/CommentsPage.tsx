@@ -6,10 +6,12 @@ import {
   PageHeader, SearchBar, Pagination as PaginationUI,
   LoadingState, EmptyState, Avatar, ConfirmModal,
 } from '../components/UI';
+import { useSelection, SelectBox, BulkBar } from '../components/Bulk';
 import { timeAgo, truncate } from '../utils/helpers';
 
 export default function CommentsPage() {
   const [comments, setComments] = useState<Comment[]>([]);
+  const selection = useSelection(comments.map((x) => x._id));
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 20, total: 0, pages: 0 });
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -50,11 +52,29 @@ export default function CommentsPage() {
         <SearchBar value={search} onChange={setSearch} placeholder="Search comment content..." />
       </div>
 
+      <BulkBar
+        type="comments"
+        selection={selection}
+        onDone={() => fetchComments(pagination.page)}
+        options={[
+          { action: 'delete', label: 'Delete comments', icon: <Trash2 className="w-3.5 h-3.5" />, danger: true, confirm: 'The selected comments will be permanently deleted.' },
+        ]}
+      />
+      {comments.length > 0 && (
+        <label className="flex items-center gap-2 text-xs text-muted mb-2 px-1">
+          <SelectBox checked={selection.allSelected} onChange={selection.toggleAll} label="Select all on this page" />
+          Select all on this page
+        </label>
+      )}
+
       <div className="card overflow-hidden">
         {loading ? <LoadingState /> : comments.length === 0 ? <EmptyState title="No comments found" /> : (
           <div className="divide-y divide-dark-800">
             {comments.map((comment) => (
               <div key={comment._id} className="flex items-start gap-3 px-5 py-4 hover:bg-dark-800/30 group transition-colors">
+                <div className="pt-2">
+                  <SelectBox checked={selection.isSelected(comment._id)} onChange={() => selection.toggle(comment._id)} label="Select comment" />
+                </div>
                 <Avatar src={comment.user?.profilePicture} name={comment.user?.username || '?'} size="sm" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-0.5">

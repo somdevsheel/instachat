@@ -15,10 +15,19 @@ const messageSchema = new mongoose.Schema(
       required: true,
     },
 
+    // 1-to-1 chats: the other person. Group chats leave it empty and
+    // use `recipients` instead.
     receiver: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: true,
+      default: null,
+    },
+
+    // Group chats: everyone else in the group when it was sent (drives
+    // their unread counts).
+    recipients: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+      default: undefined,
     },
 
     text: {
@@ -78,17 +87,41 @@ const messageSchema = new mongoose.Schema(
       default: undefined,
     },
 
-    encryptionMode: {
-      type: String,
-      enum: ['plain', 'e2ee'],
-      default: 'plain',
-    },
-
     type: {
       type: String,
-      enum: ['text', 'image', 'video', 'shared_post', 'shared_reel'],
+      // system: group events ("X added Y"); sender is who did it.
+      enum: ['text', 'image', 'video', 'shared_post', 'shared_reel', 'system'],
       default: 'text',
     },
+
+    // The message this one replies to (same chat).
+    replyTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Message',
+      default: null,
+    },
+
+    // One reaction per person; see chat.controller.js REACTIONS.
+    reactions: [
+      {
+        _id: false,
+        user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+        emoji: { type: String, required: true },
+      },
+    ],
+
+    // Recipients with a connected device when the message was sent, or
+    // since (delivery.service.js). Read implies delivered.
+    // "Message seller" from a marketplace listing.
+    listing: { type: mongoose.Schema.Types.ObjectId, ref: 'Listing', default: null },
+
+    deliveredTo: [
+      {
+        _id: false,
+        user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        at: { type: Date, default: Date.now },
+      },
+    ],
 
     readBy: [
       {
@@ -109,5 +142,6 @@ const messageSchema = new mongoose.Schema(
 messageSchema.index({ chat: 1, createdAt: 1, _id: 1 });
 // Unread badge: messages addressed to me.
 messageSchema.index({ receiver: 1, createdAt: -1 });
+messageSchema.index({ recipients: 1, createdAt: -1 }, { sparse: true });
 
 module.exports = mongoose.model('Message', messageSchema);

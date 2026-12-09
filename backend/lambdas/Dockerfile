@@ -9,7 +9,7 @@ COPY package.json package-lock.json ./
 # Install scripts must run: ffmpeg-static downloads its ffmpeg binary here.
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY events.js imageProcessor.js videoProcessor.js ./
+COPY events.js imageProcessor.js videoProcessor.js reelTranscoder.js ./
 
 # Default handler; the video function overrides it.
 CMD ["imageProcessor.handler"]

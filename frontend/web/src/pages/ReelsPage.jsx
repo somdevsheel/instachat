@@ -3,7 +3,8 @@ import { useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchReels, fetchMoreReels, addNewReel, reelsApi } from '@instachat/shared';
 import ReelSlide from '../components/ReelSlide.jsx';
-import { ChevronUpIcon, ChevronDownIcon } from '../components/icons.jsx';
+import { ChevronUpIcon, ChevronDownIcon, ReelsIcon } from '../components/icons.jsx';
+import EmptyState from '../components/EmptyState.jsx';
 
 export default function ReelsPage() {
   const dispatch = useDispatch();
@@ -87,9 +88,16 @@ export default function ReelsPage() {
       {loading && reels.length === 0 && (
         <div className="centered-message">Loading reels…</div>
       )}
-      {error && <div className="centered-message">{error}</div>}
+      {!loading && error && reels.length === 0 && (
+        <EmptyState tone="error" title="Couldn't load reels" body={error} onRetry={() => dispatch(fetchReels({ page: 1 }))} />
+      )}
       {!loading && !error && reels.length === 0 && (
-        <div className="centered-message">No reels yet.</div>
+        <EmptyState
+          icon={<ReelsIcon />}
+          title="No reels yet"
+          body="Short videos from people you follow and across the app show up here."
+          action={{ to: '/create', label: 'Create a reel' }}
+        />
       )}
 
       <div className="reels-viewer" ref={containerRef} onScroll={handleScroll}>

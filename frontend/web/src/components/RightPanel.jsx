@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux';
 import { userApi, postsApi } from '@instachat/shared';
 import Avatar from './Avatar.jsx';
 import { HashIcon } from './icons.jsx';
+import { clickable } from '../utils/a11y.js';
 
 export default function RightPanel() {
   const navigate = useNavigate();
@@ -43,7 +44,7 @@ export default function RightPanel() {
 
   return (
     <aside className="right-panel">
-      <div className="right-panel-profile-card" onClick={() => navigate('/profile')}>
+      <div className="right-panel-profile-card" {...clickable(() => navigate('/profile'), 'View your profile')}>
         <div className="right-panel-profile-card-bg" />
         <div className="right-panel-profile-card-body">
           <Avatar src={user?.profilePicture} username={user?.username} size={56} />
@@ -121,7 +122,7 @@ export default function RightPanel() {
         )}
 
         {trending.map((t) => (
-          <div key={t.tag} className="right-panel-trend">
+          <Link key={t.tag} to={`/tags/${encodeURIComponent(t.tag)}`} className="right-panel-trend">
             <span className="right-panel-trend-tag">
               <span className="right-panel-trend-icon">
                 <HashIcon />
@@ -129,7 +130,7 @@ export default function RightPanel() {
               {t.tag}
             </span>
             <span className="post-time">{t.postsCount} posts</span>
-          </div>
+          </Link>
         ))}
       </div>
 

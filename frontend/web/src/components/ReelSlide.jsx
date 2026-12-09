@@ -6,11 +6,13 @@ import Avatar from './Avatar.jsx';
 import ShareModal from './ShareModal.jsx';
 import ReelCommentsPanel from './ReelCommentsPanel.jsx';
 import { HeartIcon, CommentIcon, ShareIcon, BookmarkIcon, RepostIcon } from './icons.jsx';
+import useReelVideo from '../hooks/useReelVideo.js';
 
 export default function ReelSlide({ reel, registerRef }) {
   const dispatch = useDispatch();
   const videoRef = useRef(null);
   const slideRef = useRef(null);
+  const { ready, onError } = useReelVideo(videoRef, reel);
 
   const [isActive, setIsActive] = useState(false);
   const [commentsCount, setCommentsCount] = useState(reel.commentsCount || 0);
@@ -61,7 +63,7 @@ export default function ReelSlide({ reel, registerRef }) {
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !ready) return;
 
     if (isActive) {
       video.play().catch(() => {});
@@ -72,15 +74,15 @@ export default function ReelSlide({ reel, registerRef }) {
     } else {
       video.pause();
     }
-  }, [isActive, dispatch, reel._id, hasTrackedView]);
+  }, [isActive, ready, dispatch, reel._id, hasTrackedView]);
 
   return (
     <div ref={slideRef} className="reel-slide">
       <video
         ref={videoRef}
         className="reel-slide-video"
-        src={reel.videoUrl}
         poster={reel.thumbnailUrl}
+        onError={onError}
         loop
         playsInline
         onClick={(e) => (e.target.paused ? e.target.play() : e.target.pause())}
@@ -127,6 +129,7 @@ export default function ReelSlide({ reel, registerRef }) {
       {showComments && (
         <ReelCommentsPanel
           reelId={reel._id}
+          ownerId={reel.user?._id}
           onClose={() => setShowComments(false)}
           onCountChange={setCommentsCount}
         />

@@ -5,6 +5,7 @@ import { uploadMediaFile } from '../utils/uploadMedia.js';
 import Avatar from './Avatar.jsx';
 import StoryViewer from './StoryViewer.jsx';
 import { logger } from '@instachat/shared';
+import { clickable } from '../utils/a11y.js';
 
 export default function StoriesBar() {
   const dispatch = useDispatch();
@@ -55,7 +56,10 @@ export default function StoriesBar() {
   return (
     <div className="stories-card">
       <div className="stories-bar">
-        <div className="story-avatar-item" onClick={handleAddStoryClick}>
+        <div
+          className="story-avatar-item"
+          {...clickable(handleAddStoryClick, ownGroup ? 'Your story' : 'Add to your story')}
+        >
           <div className={`story-ring ${ownGroup ? (isGroupUnseen(ownGroup) ? 'unseen' : 'seen') : 'none'}`}>
             <Avatar src={user?.profilePicture} username={user?.username} size={60} />
             {!ownGroup && <span className="story-add-badge">+</span>}

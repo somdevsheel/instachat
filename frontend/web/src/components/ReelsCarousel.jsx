@@ -32,7 +32,7 @@ export default function ReelsCarousel() {
         {reels.slice(0, 8).map((reel) => (
           <Link key={reel._id} to="/reels" className="reels-carousel-item">
             {reel.thumbnailUrl ? (
-              <img src={reel.thumbnailUrl} alt="" />
+              <img src={reel.thumbnailUrl} alt="" loading="lazy" decoding="async" />
             ) : (
               <video src={reel.videoUrl} muted preload="metadata" />
             )}

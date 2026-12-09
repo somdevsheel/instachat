@@ -7,10 +7,12 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "theme": "node scripts/gen-theme.mjs"
   },
   "dependencies": {
     "@instachat/shared": "*",
+    "hls.js": "^1.7.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-redux": "^9.2.0",

@@ -42,6 +42,14 @@ const ReelSchema = new mongoose.Schema(
       default: '',
     },
 
+    // Adaptive (HLS) stream, set once MediaConvert has finished
+    // (lambdas/reelTranscoder.js -> POST /internal/media-events). Absent
+    // until then, and for reels from before streaming existed: clients play
+    // videoUrl (the original MP4) in that case.
+    hlsUrl: {
+      type: String,
+    },
+
     duration: {
       type: Number, // In seconds
       default: 0,

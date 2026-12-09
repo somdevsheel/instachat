@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,6 +19,7 @@ import { ROUTES } from '../../navigation/routes.constants';
 import colors from '../../theme/colors';
 import { avatarSource } from '../../utils/avatar';
 import logger from '@instachat/shared/src/utils/logger';
+import usePullToRefresh from '../../hooks/usePullToRefresh';
 
 const FollowRequestsScreen = ({ navigation }) => {
   const [users, setUsers] = useState([]);
@@ -34,6 +36,7 @@ const FollowRequestsScreen = ({ navigation }) => {
       setLoading(false);
     }
   }, []);
+  const { refreshing, onRefresh } = usePullToRefresh(load);
 
   useEffect(() => {
     load();
@@ -70,6 +73,7 @@ const FollowRequestsScreen = ({ navigation }) => {
         </View>
       ) : (
         <FlatList
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.textSecondary} />}
           data={users}
           keyExtractor={(item) => item._id}
           contentContainerStyle={

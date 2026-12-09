@@ -7,6 +7,7 @@ import api from '@instachat/shared/src/services/api';
 export const uploadStoryDirect = async ({
   uri,
   mimeType = 'image/jpeg',
+  mentions = [],
 }) => {
   if (!uri) {
     throw new Error('Missing file URI');
@@ -44,6 +45,7 @@ export const uploadStoryDirect = async ({
     mediaType: mimeType.startsWith('video')
       ? 'video'
       : 'image',
+    ...(mentions.length ? { mentions } : {}),
   });
 
   return true;

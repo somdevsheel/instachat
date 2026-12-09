@@ -83,6 +83,15 @@ export const createReel = async (payload) => {
    GET REELS FEED
 ====================================================== */
 /** One page of the reels feed; pass the previous page's nextCursor as `before`. */
+/** Ranked reels from accounts you don't follow (Explore). */
+export const getExploreReels = async ({ before, limit = 30 } = {}) => {
+  const res = await api.get('/reels/explore', {
+    params: { limit, ...(before ? { before } : {}) },
+  });
+  if (!res?.data?.success) throw new Error('Failed to load Explore reels');
+  return res.data;
+};
+
 export const getReelsFeed = async ({ before, limit = 10 } = {}) => {
   try {
     const res = await api.get('/reels/feed', {
@@ -147,7 +156,7 @@ export const likeReel = async (reelId) => {
   try {
     if (!reelId) throw new Error('Reel ID is required');
 
-    const res = await api.put(`/reels/${reelId}/like`);
+    const res = await api.put(`/reels/${reelId}/like`, null, { holdWhenOffline: true });
 
     if (!res?.data?.success) {
       throw new Error('Like failed');
@@ -183,7 +192,7 @@ export const toggleSaveReel = async (reelId) => {
   try {
     if (!reelId) throw new Error('Reel ID is required');
 
-    const res = await api.put(`/reels/${reelId}/save`);
+    const res = await api.put(`/reels/${reelId}/save`, null, { holdWhenOffline: true });
 
     if (!res?.data?.success) {
       throw new Error('Save request failed');
@@ -334,4 +343,13 @@ export const uploadReelWithPresign = async (
     logger.error('❌ uploadReelWithPresign error:', err.message);
     throw err;
   }
+};
+
+/* ======================================================
+   INSIGHTS (my reels only)
+   { postedAt, views, likes, comments, saves, reposts, shares, engagementRate }
+====================================================== */
+export const getReelInsights = async (reelId) => {
+  const res = await api.get(`/reels/${reelId}/insights`);
+  return res.data;
 };

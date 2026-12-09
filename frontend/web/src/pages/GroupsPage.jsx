@@ -1,88 +1,65 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { groupApi } from '@instachat/shared';
 import Avatar from '../components/Avatar.jsx';
-import { GroupsIcon } from '../components/icons.jsx';
+import { GroupsIcon, UsersIcon } from '../components/icons.jsx';
+import CardCover, { CardGridSkeleton } from '../components/community/CardCover.jsx';
+import EmptyState from '../components/EmptyState.jsx';
+import SearchBar from '../components/community/SearchBar.jsx';
+import Tabs from '../components/community/Tabs.jsx';
+import GroupFormModal from '../components/community/GroupFormModal.jsx';
 
-function CreateGroupModal({ onClose, onCreated }) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+const TABS = [
+  { value: 'all', label: 'Discover' },
+  { value: 'mine', label: 'Your groups' },
+];
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-
-    setSubmitting(true);
-    setError('');
-    try {
-      const res = await groupApi.createGroup({ name: name.trim(), description });
-      onCreated(res.data);
-      onClose();
-    } catch (err) {
-      setError(err?.response?.data?.message || 'Failed to create group');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <h2 className="page-title" style={{ padding: 0, marginBottom: 16 }}>New group</h2>
-        <form onSubmit={handleSubmit}>
-          <label className="form-label">Name</label>
-          <input className="form-input" value={name} onChange={(e) => setName(e.target.value)} />
-
-          <label className="form-label">Description</label>
-          <textarea
-            className="form-input"
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-
-          {error && <div className="auth-error">{error}</div>}
-
-          <div className="modal-actions">
-            <button type="button" className="modal-cancel" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="follow-button" disabled={!name.trim() || submitting}>
-              {submitting ? 'Creating…' : 'Create group'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
+const SORTS = [
+  { value: 'newest', label: 'Newest' },
+  { value: 'popular', label: 'Most members' },
+];
 
 export default function GroupsPage() {
+  const navigate = useNavigate();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [q, setQ] = useState('');
+  const [tab, setTab] = useState('all');
+  const [sort, setSort] = useState('newest');
 
-  const load = () => {
-    groupApi.getGroups().then((res) => setGroups(res?.data || []));
-  };
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await groupApi.getGroups({
+        q,
+        filter: tab === 'mine' ? 'mine' : undefined,
+        sort: sort === 'popular' ? 'popular' : undefined,
+      });
+      setGroups(res?.data || []);
+    } catch {
+      setError("Couldn't load groups.");
+    } finally {
+      setLoading(false);
+    }
+  }, [q, tab, sort]);
 
   useEffect(() => {
-    setLoading(true);
-    groupApi.getGroups().then((res) => setGroups(res?.data || [])).finally(() => setLoading(false));
-  }, []);
+    load();
+  }, [load]);
 
-  const handleToggleMembership = async (groupId) => {
+  const toggleMembership = async (g) => {
     setGroups((prev) =>
-      prev.map((g) =>
-        g._id === groupId
-          ? { ...g, isMember: !g.isMember, membersCount: g.membersCount + (g.isMember ? -1 : 1) }
-          : g
+      prev.map((x) =>
+        x._id === g._id ? { ...x, isMember: !x.isMember, membersCount: x.membersCount + (x.isMember ? -1 : 1) } : x
       )
     );
     try {
-      await groupApi.toggleGroupMembership(groupId);
-    } catch {
+      await groupApi.toggleGroupMembership(g._id);
+    } catch (err) {
+      window.alert(err?.response?.data?.message || "Couldn't update your membership");
       load();
     }
   };
@@ -90,46 +67,77 @@ export default function GroupsPage() {
   return (
     <div className="profile-page">
       <div className="page-header-row" style={{ marginBottom: 16 }}>
-        <h2 className="page-title" style={{ padding: 0 }}>Groups</h2>
+        <h2 className="page-title page-title--flush">Groups</h2>
         <button className="follow-button" onClick={() => setCreating(true)}>
           Create group
         </button>
       </div>
 
-      {loading && <div className="centered-message">Loading…</div>}
-      {!loading && groups.length === 0 && (
-        <div className="centered-message">No groups yet — start one.</div>
+      <Tabs options={TABS} value={tab} onChange={setTab} label="Groups" />
+      <div className="community-toolbar">
+        <SearchBar placeholder="Search groups" onSearch={setQ} />
+        <div className="community-filters">
+          <select className="form-input" aria-label="Sort groups" value={sort} onChange={(e) => setSort(e.target.value)}>
+            {SORTS.map((s) => (
+              <option key={s.value} value={s.value}>{s.label}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {loading && groups.length === 0 && <CardGridSkeleton />}
+      {!loading && error && <EmptyState tone="error" title={error} onRetry={load} />}
+      {!loading && !error && groups.length === 0 && (
+        q ? (
+          <EmptyState title={`No groups match "${q}"`} body="Try a different name, or start the group yourself." action={{ onClick: () => setCreating(true), label: 'Create group' }} />
+        ) : tab === 'mine' ? (
+          <EmptyState icon={<GroupsIcon />} title="You haven't joined any groups yet" body="Groups are where people share around a topic or a place." action={{ onClick: () => setTab('all'), label: 'Discover groups' }} />
+        ) : (
+          <EmptyState icon={<GroupsIcon />} title="No groups yet" body="Start one for your neighbourhood, team or hobby." action={{ onClick: () => setCreating(true), label: 'Create group' }} />
+        )
       )}
 
       <div className="card-grid">
         {groups.map((g) => (
           <div key={g._id} className="entity-card">
-            <div className="entity-card-icon">
-              <GroupsIcon />
-            </div>
-            <div className="entity-card-title">{g.name}</div>
-            <div className="post-time">{g.membersCount} member{g.membersCount === 1 ? '' : 's'}</div>
-            {g.description && <div className="entity-card-desc">{g.description}</div>}
-            <div className="entity-card-footer">
-              <Avatar src={g.creator?.profilePicture} username={g.creator?.username} size={24} />
-              <span className="post-time">by {g.creator?.username}</span>
-            </div>
-            <button
-              className={`follow-button ${g.isMember ? 'following' : ''}`}
-              style={{ width: '100%', marginTop: 12 }}
-              onClick={() => handleToggleMembership(g._id)}
-            >
-              {g.isMember ? 'Leave' : 'Join'}
-            </button>
+            <Link to={`/groups/${g._id}`} className="entity-card-link">
+              <CardCover src={g.coverImage} icon={<GroupsIcon />}>
+                {(g.isAdmin || g.isMember) && (
+                  <span className="card-cover-badges">
+                    <span className="entity-badge">{g.isAdmin ? 'Admin' : 'Member'}</span>
+                  </span>
+                )}
+              </CardCover>
+              <div className="entity-card-body">
+                <div className="entity-card-title">{g.name}</div>
+                <div className="entity-card-meta">
+                  <UsersIcon />
+                  {g.membersCount} member{g.membersCount === 1 ? '' : 's'}
+                </div>
+                {g.description && <div className="entity-card-desc">{g.description}</div>}
+                <div className="entity-card-footer">
+                  <Avatar src={g.creator?.profilePicture} username={g.creator?.username} size={20} />
+                  <span className="post-time">by {g.creator?.username}</span>
+                </div>
+              </div>
+            </Link>
+            {!g.isAdmin && (
+              <div className="entity-card-actions">
+                <button
+                  className={`follow-button ${g.isMember ? 'secondary' : ''}`}
+                  onClick={() => toggleMembership(g)}
+                  aria-label={`${g.isMember ? 'Leave' : 'Join'} ${g.name}`}
+                >
+                  {g.isMember ? 'Leave' : 'Join'}
+                </button>
+              </div>
+            )}
           </div>
         ))}
       </div>
 
       {creating && (
-        <CreateGroupModal
-          onClose={() => setCreating(false)}
-          onCreated={(g) => setGroups((prev) => [{ ...g, membersCount: 1, isMember: true }, ...prev])}
-        />
+        <GroupFormModal onClose={() => setCreating(false)} onSaved={(g) => navigate(`/groups/${g._id}`)} />
       )}
     </div>
   );

@@ -26,6 +26,7 @@ import api from '@instachat/shared/src/services/api';
 import { markAllAsRead } from '@instachat/shared/src/api/Chat.api';
 import { getMyNote, setNote, deleteNote } from '../../api/Notes.api';
 import { ROUTES } from '../../navigation/routes.constants';
+import { chatTitle } from '@instachat/shared/src/utils/chatDisplay';
 import colors from '../../theme/colors';
 import { avatarSource } from '../../utils/avatar';
 
@@ -126,6 +127,10 @@ const ChatListScreen = ({ navigation }) => {
   /* =========================
      OPEN CHAT
   ========================= */
+  const handleOpenGroup = (chat) => {
+    navigation.navigate(ROUTES.CHAT_DETAIL, { chatId: chat._id, isGroup: true });
+  };
+
   const handleOpenChat = async (otherUser) => {
     const res = await api.get(`/chats/with/${otherUser._id}`);
     const chat = res.data?.data;
@@ -144,6 +149,7 @@ const ChatListScreen = ({ navigation }) => {
   ========================= */
   const activeContacts = useMemo(() => {
     return chats
+      .filter(c => !c.isGroup)
       .map(c => c.participants.find(p => p._id !== user._id))
       .filter(Boolean)
       .sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0))
@@ -156,13 +162,15 @@ const ChatListScreen = ({ navigation }) => {
   const filteredChats = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return chats;
-    return chats.filter(c => {
-      const other = c.participants.find(p => p._id !== user._id);
-      return other?.username?.toLowerCase().includes(q);
-    });
+    return chats.filter(c => chatTitle(c, user._id).toLowerCase().includes(q));
   }, [chats, search, user._id]);
 
   const renderItem = ({ item }) => {
+    if (item.isGroup) {
+      return (
+        <ChatListItem chat={item} currentUserId={user._id} onPress={() => handleOpenGroup(item)} />
+      );
+    }
     const otherUser = item.participants.find(p => p._id !== user._id);
     if (!otherUser) return null;
 

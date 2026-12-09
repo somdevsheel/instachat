@@ -41,6 +41,14 @@ const validateEnv = () => {
     process.exit(1);
   }
 
+  const webhookSecret = process.env.MEDIA_WEBHOOK_SECRET;
+  if (process.env.NODE_ENV === 'production' && webhookSecret && webhookSecret.length < 32) {
+    logger.error(
+      '💥 MEDIA_WEBHOOK_SECRET is too short (min 32 chars). Generate one with: openssl rand -hex 32'
+    );
+    process.exit(1);
+  }
+
   const missingRecommended = RECOMMENDED.filter((key) => !process.env[key]);
   if (missingRecommended.length > 0) {
     logger.warn(

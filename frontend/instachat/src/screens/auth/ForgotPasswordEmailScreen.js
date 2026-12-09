@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     paddingHorizontal: 16,
-    backgroundColor: "#fff",
+    backgroundColor: colors.bg,
   },
   title: {
     fontSize: 26,
@@ -86,12 +86,13 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   input: {
+    color: colors.textPrimary,
     padding: 14,
     borderWidth: 1,
-    borderColor: "#DBDBDB",
+    borderColor: colors.border,
     borderRadius: 6,
     marginBottom: 14,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: colors.surfaceRaised,
   },
   button: {
     backgroundColor: colors.primary,

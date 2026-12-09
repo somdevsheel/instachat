@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { userApi, reelsApi, getOrCreateChat } from '@instachat/shared';
+import { userApi, reelsApi, postsApi, getOrCreateChat } from '@instachat/shared';
 import Avatar from '../components/Avatar.jsx';
 import PostMedia from '../components/PostMedia.jsx';
+import MediaImage from '../components/MediaImage.jsx';
 import EditProfileModal from '../components/EditProfileModal.jsx';
 import FollowListModal from '../components/FollowListModal.jsx';
 import PostDetailModal from '../components/PostDetailModal.jsx';
+import HighlightsRow from '../components/HighlightsRow.jsx';
 import {
   SettingsIcon,
   LinkIcon,
@@ -19,6 +21,46 @@ import {
 } from '../components/icons.jsx';
 import { formatCount } from '../utils/formatCount.js';
 import { getRepostDisplayMedia } from '../utils/repost.js';
+import { GridSkeleton } from '../components/Skeleton.jsx';
+import EmptyState from '../components/EmptyState.jsx';
+import useInfiniteScroll from '../hooks/useInfiniteScroll.js';
+
+/**
+ * The profile carries the first page of posts; this adds the rest as the
+ * grid scrolls (GET /feed/posts/user/:id?before=...).
+ */
+function useMorePosts(profile) {
+  const [extra, setExtra] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    setExtra([]);
+    setError(false);
+    setCursor(profile?.postsNextCursor || null);
+  }, [profile?._id, profile?.postsNextCursor]);
+
+  const loadMore = useCallback(async () => {
+    if (!cursor || loading || !profile?._id) return;
+    setLoading(true);
+    setError(false);
+    try {
+      const res = await postsApi.getUserPostsPage(profile._id, { before: cursor });
+      setExtra((prev) => {
+        const seen = new Set([...(profile.posts || []), ...prev].map((p) => p._id));
+        return [...prev, ...(res?.data || []).filter((p) => !seen.has(p._id))];
+      });
+      setCursor(res?.nextCursor || null);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [cursor, loading, profile]);
+
+  return { posts: [...(profile?.posts || []), ...extra], hasMore: Boolean(cursor), loading, error, loadMore };
+}
 
 const TABS = ['Posts', 'Reposts', 'Reels', 'Tagged', 'About'];
 
@@ -55,6 +97,10 @@ export default function ProfilePage() {
   const [reels, setReels] = useState([]);
   const [reelsLoading, setReelsLoading] = useState(false);
   const [ownFriends, setOwnFriends] = useState([]);
+  const more = useMorePosts(profile);
+  const sentinelRef = useInfiniteScroll(more.loadMore, {
+    enabled: more.hasMore && !more.loading && !more.error && (activeTab === 'Posts' || activeTab === 'Reposts'),
+  });
 
   useEffect(() => {
     setActiveTab('Posts');
@@ -139,13 +185,32 @@ export default function ProfilePage() {
     }
   };
 
-  if (loading) return <div className="centered-message">Loading profile…</div>;
-  if (error) return <div className="centered-message">{error}</div>;
+  if (loading) {
+    return (
+      <div className="profile-layout" role="status" aria-label="Loading profile">
+        <div className="profile-main">
+          <div className="profile-banner" />
+          <GridSkeleton count={9} label="Loading posts" />
+        </div>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <EmptyState
+        tone="error"
+        title="Couldn't load this profile"
+        body={error}
+        onRetry={() => setReloadKey((k) => k + 1)}
+        action={{ to: '/search', label: 'Search for people' }}
+      />
+    );
+  }
   if (!profile) return null;
 
   const friendsPreview = isOwnProfile ? ownFriends : profile.mutualPreview || [];
-  const ownPosts = (profile.posts || []).filter((post) => !post.repostOf);
-  const reposts = (profile.posts || []).filter((post) => post.repostOf);
+  const ownPosts = more.posts.filter((post) => !post.repostOf);
+  const reposts = more.posts.filter((post) => post.repostOf);
   const photos = ownPosts.slice(0, 6);
   const hasAboutInfo = profile.location || profile.website || profile.createdAt;
 
@@ -181,9 +246,14 @@ export default function ProfilePage() {
 
               <div className="profile-actions">
                 {isOwnProfile ? (
-                  <button className="follow-button" onClick={() => setEditing(true)}>
-                    Edit profile
-                  </button>
+                  <>
+                    <button className="follow-button" onClick={() => setEditing(true)}>
+                      Edit profile
+                    </button>
+                    <button className="follow-button secondary" onClick={() => navigate('/insights')}>
+                      Insights
+                    </button>
+                  </>
                 ) : (
                   <>
                     <button
@@ -229,6 +299,15 @@ export default function ProfilePage() {
           </div>
         </div>
 
+        {!profile.isLocked && profile._id && (
+          <HighlightsRow key={profile._id} userId={profile._id} isOwn={isOwnProfile} />
+        )}
+        {isOwnProfile && (
+          <div className="profile-archive-link">
+            <Link to="/archive">Story archive</Link>
+          </div>
+        )}
+
         {profile.isLocked ? (
           <div className="centered-message">
             <strong>🔒 This account is private</strong>
@@ -257,13 +336,17 @@ export default function ProfilePage() {
                 className="profile-grid-item"
                 onClick={() => setViewingPostId(post._id)}
               >
-                <PostMedia media={post.media} />
+                <PostMedia media={post.media} size="grid" />
               </button>
             ))}
-            {ownPosts.length === 0 && (
-              <div className="centered-message">No posts yet.</div>
-            )}
           </div>
+        )}
+        {activeTab === 'Posts' && ownPosts.length === 0 && !more.hasMore && (
+          isOwnProfile ? (
+            <EmptyState title="Share your first post" body="Photos and videos you share will appear on your profile." action={{ to: '/create', label: 'Create a post' }} />
+          ) : (
+            <EmptyState title="No posts yet" />
+          )
         )}
 
         {activeTab === 'Reposts' && (
@@ -278,18 +361,22 @@ export default function ProfilePage() {
                 <span className="profile-grid-repost-badge">
                   <RepostIcon />
                 </span>
-                <PostMedia media={getRepostDisplayMedia(post)} />
+                <PostMedia media={getRepostDisplayMedia(post)} size="grid" />
               </button>
             ))}
-            {reposts.length === 0 && (
-              <div className="centered-message">No reposts yet.</div>
-            )}
           </div>
+        )}
+        {activeTab === 'Reposts' && reposts.length === 0 && !more.hasMore && <EmptyState title="No reposts yet" />}
+        {(activeTab === 'Posts' || activeTab === 'Reposts') && (
+          <>
+            <div ref={sentinelRef} aria-hidden="true" />
+            {more.loading && <GridSkeleton count={3} label="Loading more posts" />}
+            {more.error && <EmptyState tone="error" title="Couldn't load more posts" onRetry={more.loadMore} />}
+          </>
         )}
 
         {activeTab === 'Reels' && (
           <div className="profile-grid">
-            {reelsLoading && <div className="centered-message">Loading reels…</div>}
             {!reelsLoading &&
               reels.map((reel) => (
                 <button
@@ -299,7 +386,7 @@ export default function ProfilePage() {
                   onClick={() => navigate('/reels', { state: { openReelId: reel._id } })}
                 >
                   {reel.thumbnailUrl ? (
-                    <img className="post-media" src={reel.thumbnailUrl} alt="" />
+                    <img className="post-media" src={reel.thumbnailUrl} alt="" loading="lazy" decoding="async" />
                   ) : (
                     <video className="post-media" src={reel.videoUrl} muted />
                   )}
@@ -313,15 +400,18 @@ export default function ProfilePage() {
                   </span>
                 </button>
               ))}
-            {!reelsLoading && reels.length === 0 && (
-              <div className="centered-message">No reels yet.</div>
-            )}
           </div>
         )}
-
-        {activeTab === 'Tagged' && (
-          <div className="centered-message">No tagged posts yet.</div>
+        {activeTab === 'Reels' && reelsLoading && <GridSkeleton count={6} label="Loading reels" />}
+        {activeTab === 'Reels' && !reelsLoading && reels.length === 0 && (
+          isOwnProfile ? (
+            <EmptyState title="No reels yet" body="Short videos you share will appear here." action={{ to: '/create', label: 'Create a reel' }} />
+          ) : (
+            <EmptyState title="No reels yet" />
+          )
         )}
+
+        {activeTab === 'Tagged' && <EmptyState title="No tagged posts yet" body="Posts that mention this account will show up here." />}
 
         {activeTab === 'About' && (
           <div className="profile-about-tab">
@@ -412,10 +502,7 @@ export default function ProfilePage() {
                   className="profile-photo-thumb"
                   onClick={() => setViewingPostId(post._id)}
                 >
-                  <img
-                    src={post.media?.variants?.thumbnail || post.media?.variants?.original}
-                    alt=""
-                  />
+                  <MediaImage media={post.media} size="thumb" />
                 </button>
               ))}
             </div>

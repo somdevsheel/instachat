@@ -7,6 +7,7 @@ import {
   Image,
   ActivityIndicator,
   Alert,
+  TextInput,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Audio } from 'expo-av';
@@ -30,6 +31,8 @@ const CreateStoryScreen = ({ navigation }) => {
 
   const [capturing, setCapturing] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // "@ann bob" -> mentions ['ann', 'bob']
+  const [mentionsText, setMentionsText] = useState('');
 
   const player = useVideoPlayer(videoUri || null, player => {
     if (videoUri) {
@@ -160,6 +163,10 @@ const CreateStoryScreen = ({ navigation }) => {
         mimeType: isVideo
           ? 'video/mp4'
           : 'image/jpeg',
+        mentions: mentionsText
+          .split(/[\s,]+/)
+          .map(m => m.replace(/^@/, '').trim())
+          .filter(Boolean),
       });
 
       Alert.alert('Success', 'Story uploaded!');
@@ -193,6 +200,16 @@ const CreateStoryScreen = ({ navigation }) => {
             contentFit="cover"
           />
         )}
+
+        <TextInput
+          style={styles.mentionsInput}
+          placeholder="Mention people: @username"
+          placeholderTextColor="rgba(255,255,255,0.6)"
+          value={mentionsText}
+          onChangeText={setMentionsText}
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
 
         <View style={styles.previewActions}>
           <TouchableOpacity
@@ -333,6 +350,18 @@ const styles = StyleSheet.create({
   },
 
   previewContainer: { flex: 1, backgroundColor: 'black' },
+  mentionsInput: {
+    position: 'absolute',
+    bottom: 110,
+    left: 20,
+    right: 20,
+    color: '#fff',
+    fontSize: 15,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
   preview: { flex: 1 },
 
   previewActions: {

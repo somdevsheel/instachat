@@ -3,6 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { userApi } from '@instachat/shared';
 import Avatar from '../components/Avatar.jsx';
 import { SearchIcon } from '../components/icons.jsx';
+import EmptyState from '../components/EmptyState.jsx';
+import { ListSkeleton } from '../components/Skeleton.jsx';
 
 export default function SearchPage() {
   const navigate = useNavigate();
@@ -81,10 +83,15 @@ export default function SearchPage() {
         />
       </form>
 
-      {loading && <div className="centered-message">Searching…</div>}
-      {error && <div className="centered-message">{error}</div>}
-      {!loading && !error && results.length === 0 && query && (
-        <div className="centered-message">No users found.</div>
+      {loading && results.length === 0 && <ListSkeleton rows={4} />}
+      {!loading && error && (
+        <EmptyState tone="error" title="Search didn't work" body={error} onRetry={() => runSearch(query.trim())} />
+      )}
+      {!loading && !error && results.length === 0 && query.trim() && (
+        <EmptyState title={`No one matches "${query.trim()}"`} body="Check the spelling, or search by name or username." />
+      )}
+      {!query.trim() && results.length === 0 && (
+        <EmptyState icon={<SearchIcon />} title="Search for people" body="Find friends by name or username." />
       )}
 
       <ul className="search-results">

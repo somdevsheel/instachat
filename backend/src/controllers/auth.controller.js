@@ -1,3 +1,4 @@
+const analytics = require('../services/analytics.service');
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 
@@ -17,10 +18,23 @@ const logger = require('../utils/logger');
 const { signToken, accessTokenLifetime, revokeToken } = require("../utils/authTokens");
 const sessions = require("../services/session.service");
 const { recordLogin } = require("../utils/loginActivity");
+const moderation = require("../services/moderation.service");
+const { encodeCursor } = require("../utils/cursor");
+const PROFILE_POSTS_PAGE = 24;
+
+// Devices of banned accounts can't sign in or sign up (item 40).
+const BLOCKED_DEVICE_MESSAGE =
+  "This device can't be used to sign in or create an account. Contact support if you think this is a mistake.";
+
+const refuseBlockedDevice = async (req, res) => {
+  if (!(await moderation.isDeviceBlocked(moderation.deviceIdOf(req)))) return false;
+  res.status(403).json({ success: false, code: "DEVICE_BLOCKED", message: BLOCKED_DEVICE_MESSAGE });
+  return true;
+};
 
 // Bump when the Terms / Privacy Policy change materially (see
 // frontend/web/src/pages/legal/). Stored with each user's consent.
-const TERMS_VERSION = "2026-10-22";
+const TERMS_VERSION = "2026-12-09";
 
 // Social graph lives in Postgres. Clients still expect `followers` /
 // `following` id arrays on the login user object.
@@ -55,6 +69,12 @@ const toAuthUser = async (user) => {
  * - no header            -> one long-lived token (older app builds)
  */
 const issueTokens = async (req, res, user) => {
+  await moderation
+    .rememberDevice(user._id, moderation.deviceIdOf(req))
+    .catch((err) => logger.error("Failed to record device:", err.message));
+
+  analytics.track("login", user._id);
+
   const mode = sessions.requestedMode(req);
   if (!mode) return { token: signToken(user) };
 
@@ -78,6 +98,7 @@ const isNonEmptyString = (value) =>
 
 exports.requestRegisterOtp = async (req, res) => {
   try {
+    if (await refuseBlockedDevice(req, res)) return;
     const emailRaw = req.body.email;
 
     if (!emailRaw || typeof emailRaw !== "string") {
@@ -140,6 +161,7 @@ exports.requestRegisterOtp = async (req, res) => {
 
 exports.verifyRegisterOtp = async (req, res) => {
   try {
+    if (await refuseBlockedDevice(req, res)) return;
     const { email, otp, password, username, fullName, acceptedTerms } = req.body;
 
     if (![email, otp, password, username, fullName].every(isNonEmptyString)) {
@@ -214,6 +236,7 @@ exports.verifyRegisterOtp = async (req, res) => {
     });
 
     await Otp.deleteMany({ email: emailNormalized, purpose: "register" });
+    analytics.track("signup", user._id);
 
     return res.status(201).json({
       success: true,
@@ -280,6 +303,8 @@ exports.login = async (req, res) => {
         message: "Your account has been banned",
       });
     }
+
+    if (await refuseBlockedDevice(req, res)) return;
 
     if (
       user.isSuspended &&
@@ -622,14 +647,21 @@ exports.getMe = async (req, res) => {
       });
     }
 
-    const posts = await Post.find({ user: user._id })
-      .sort({ createdAt: -1 })
-      .select("_id media caption createdAt repostOf repostOfModel")
-      .populate({
-        path: "repostOf",
-        select: "-likes -comments",
-        populate: { path: "user", select: "username name profilePicture" },
-      });
+    // First page of posts only; the rest via GET /feed/posts/user/:id?before=postsNextCursor.
+    const [posts, postsCount] = await Promise.all([
+      Post.find({ user: user._id })
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(PROFILE_POSTS_PAGE + 1)
+        .select("_id media caption createdAt repostOf repostOfModel")
+        .populate({
+          path: "repostOf",
+          select: "-likes -comments",
+          populate: { path: "user", select: "username name profilePicture" },
+        }),
+      Post.countDocuments({ user: user._id }),
+    ]);
+    const morePosts = posts.length > PROFILE_POSTS_PAGE;
+    if (morePosts) posts.length = PROFILE_POSTS_PAGE;
 
     return res.status(200).json({
       success: true,
@@ -645,8 +677,9 @@ exports.getMe = async (req, res) => {
         isVerified: user.isVerified || false,
         createdAt: user.createdAt,
         ...(await graph.getCounts(user._id)),
-        postsCount: posts.length,
+        postsCount,
         posts,
+        postsNextCursor: morePosts ? encodeCursor(posts[posts.length - 1]) : null,
       },
     });
   } catch (error) {

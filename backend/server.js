@@ -75,6 +75,10 @@ const PORT = process.env.PORT || 5000;
 server.listen(PORT, '0.0.0.0', () => {
   logger.info(`🚀 Server running in ${process.env.NODE_ENV || 'development'} mode`);
   logger.info(`⭐️ http://localhost:${PORT}`);
+  // Background: "your event starts soon" notifications.
+  require('./src/jobs/eventReminders').startEventReminders();
+  // Per-process Prometheus endpoint for pm2 cluster mode (METRICS_PORT).
+  require('./src/utils/metrics').startProcessMetricsServer();
 });
 
 /* =========================

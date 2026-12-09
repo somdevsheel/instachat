@@ -20,11 +20,21 @@ export {
   fetchOlderMessages,
   sendMessage,
   deleteMessage,
+  reactToMessage,
+  scheduleUnsend,
+  MESSAGE_REACTIONS,
+  UNSEND_UNDO_MS,
   fetchUnreadCount,
   setActiveChat,
   addMessage,
   messageDeleted,
+  messageReactionUpdated,
+  chatUpserted,
+  chatRemoved,
+  createGroup,
+  refreshChat,
   markChatRead,
+  messagesDelivered,
   clearMessages,
   clearChats,
 } from './redux/slices/chatSlice';
@@ -74,14 +84,36 @@ export {
 export { default as Storage } from './utils/storage';
 export { default as feedEvents } from './utils/feedEvents';
 export { default as logger, setErrorReporter } from './utils/logger';
+export { reelStreamUrl, isHlsUrl } from './utils/reelSource';
+export { getDeviceId } from './utils/deviceId';
+export { isOnline, setOnline, onConnectivityChange, whenOnline, OfflineError } from './services/connectivity';
+export { mediaSources, THUMBNAIL_WIDTH, MEDIUM_WIDTH } from './utils/mediaSources';
+export { INSIGHT_PERIODS, INSIGHT_METRICS, changeLabel, formatCount } from './utils/insightsDisplay';
+export { track, flush as flushAnalytics, setAnalyticsEnabled } from './services/analytics';
+export {
+  chatTitle,
+  otherParticipant,
+  isGroupAdmin,
+  lastMessagePreview,
+  messageStatus,
+  messageStatusLabel,
+  presenceLabel,
+} from './utils/chatDisplay';
 
 export { default as colors } from './theme/colors';
+export { palettes, gradients, themeCss } from './theme/tokens';
 
 export * as authApi from './api/Auth.api';
 export * as chatApi from './api/Chat.api';
 export * as commentsApi from './api/Comments.api';
 export * as mediaApi from './api/Media.api';
 export * as notificationApi from './api/Notification.api';
+export {
+  notificationText,
+  notificationIds,
+  notificationActors,
+  NOTIFICATION_KINDS,
+} from './utils/notificationDisplay';
 export * as postsApi from './api/Posts.api';
 export * as reelsApi from './api/reels.api';
 export * as reportApi from './api/report.api';

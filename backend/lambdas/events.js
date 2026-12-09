@@ -7,6 +7,12 @@
  *   - an EventBridge "Object Created" event from S3 ({ detail: ... }),
  *     which is how template.yaml wires them.
  *
+ * reelUpload(key): { userId, name, hlsPrefix } for a reel video the app
+ *   uploaded (users/U/reels/F.ext), null for anything else, including the
+ *   HLS output under users/U/reels/hls/. hlsPrefix must match reelHlsPrefix()
+ *   in src/utils/s3Media.js, which the backend uses for the stream's URL and
+ *   to delete it.
+ *
  * originalUpload(key): { userId, kind, name } when the key is an upload the
  *   app made (users/U/posts/images|videos/F.ext), null for anything else,
  *   including the functions' own output in thumbnail/, medium/ and
@@ -14,6 +20,7 @@
  *   src/utils/s3Media.js, which deletes those outputs with the post.
  */
 const ORIGINAL = /^users\/([^/]+)\/posts\/(images|videos)\/([^/]+)\.[^./]+$/;
+const REEL = /^users\/([^/]+)\/reels\/([^/]+)\.[^./]+$/;
 
 const s3Objects = (event = {}) => {
   if (Array.isArray(event.Records)) {
@@ -31,6 +38,11 @@ const s3Objects = (event = {}) => {
 const originalUpload = (key) => {
   const m = typeof key === 'string' && key.match(ORIGINAL);
   return m ? { userId: m[1], kind: m[2], name: m[3] } : null;
+};
+
+const reelUpload = (key) => {
+  const m = typeof key === 'string' && key.match(REEL);
+  return m ? { userId: m[1], name: m[2], hlsPrefix: `users/${m[1]}/reels/hls/${m[2]}/` } : null;
 };
 
 /**
@@ -52,4 +64,4 @@ const forEachObject = async (event, work) => {
   return { processed: true };
 };
 
-module.exports = { s3Objects, originalUpload, forEachObject };
+module.exports = { s3Objects, originalUpload, reelUpload, forEachObject };

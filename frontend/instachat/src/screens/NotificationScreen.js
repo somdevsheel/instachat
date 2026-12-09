@@ -9,6 +9,7 @@ import {
   RefreshControl,
   ActivityIndicator,
   StatusBar,
+  Alert,
 } from 'react-native';
 import {
   SafeAreaView,
@@ -29,14 +30,22 @@ import {
   getNotifications,
   getUnreadCount,
   markNotificationAsRead,
+  markNotificationsAsRead,
   markAllNotificationsAsRead,
   deleteNotification as deleteNotificationApi,
 } from '@instachat/shared/src/api/Notification.api';
 import { getFollowRequests } from '@instachat/shared/src/api/User.api';
+import { getStory } from '@instachat/shared/src/api/Story.api';
+import {
+  notificationText,
+  notificationIds,
+  notificationActors,
+} from '@instachat/shared/src/utils/notificationDisplay';
 import { ROUTES } from '../navigation/routes.constants';
 import usePullToRefresh from '../hooks/usePullToRefresh';
 import { avatarSource } from '../utils/avatar';
 import logger from '@instachat/shared/src/utils/logger';
+import colors from '../theme/colors';
 
 const HEADER_HEIGHT = 50;
 
@@ -91,10 +100,12 @@ const NotificationScreen = ({ navigation }) => {
   /* =========================
      MARK AS READ
   ========================= */
-  const handleMarkAsRead = async (notificationId) => {
+  const handleMarkAsRead = async (notification) => {
     try {
-      await markNotificationAsRead(notificationId);
-      dispatch(markAsRead(notificationId));
+      const ids = notificationIds(notification);
+      if (ids.length > 1) await markNotificationsAsRead(ids);
+      else await markNotificationAsRead(notification._id);
+      dispatch(markAsRead(notification._id));
     } catch (err) {
       logger.error('Error marking as read:', err);
     }
@@ -138,7 +149,7 @@ const handleNotificationPress = async (notification) => {
   
   // Mark as read
   if (!notification.read) {
-    handleMarkAsRead(notification._id);
+    handleMarkAsRead(notification);
   }
 
   // Navigate based on type
@@ -154,17 +165,40 @@ const handleNotificationPress = async (notification) => {
       });
       break;
       
+    case 'event_invite':
+    case 'event_reminder':
+      if (notification.event) {
+        navigation.navigate(ROUTES.EVENT_DETAIL, { eventId: notification.event?._id || notification.event });
+      }
+      break;
+
+    case 'group_post':
+      if (notification.group) {
+        navigation.navigate(ROUTES.GROUP_DETAIL, { groupId: notification.group?._id || notification.group });
+      }
+      break;
+
+    case 'story_mention':
+      try {
+        const res = await getStory(notification.story?._id || notification.story);
+        navigation.navigate('STORY_VIEWER', { stories: [res.data], initialIndex: 0 });
+      } catch {
+        Alert.alert('Story unavailable', 'That story is no longer available.');
+      }
+      break;
+
     case 'like':
     case 'comment':
+    case 'mention':
+    case 'repost':
       logger.debug('➡️ Like/Comment notification');
       if (notification.post?._id) {
         logger.debug('➡️ Navigating to POST_DETAIL with postId:', notification.post._id);
         navigation.navigate(ROUTES.POST_DETAIL, {
           postId: notification.post._id,
         });
-      } else {
-        logger.debug('⚠️ No post ID found, going back');
-        navigation.goBack();
+      } else if (notification.sender?.username) {
+        navigation.navigate(ROUTES.USER_PROFILE, { username: notification.sender.username });
       }
       break;
       
@@ -176,8 +210,9 @@ const handleNotificationPress = async (notification) => {
       break;
       
     default:
-      logger.debug('⚠️ Unknown notification type, going back');
-      navigation.goBack();
+      if (notification.sender?.username) {
+        navigation.navigate(ROUTES.USER_PROFILE, { username: notification.sender.username });
+      }
       break;
   }
 };
@@ -197,7 +232,15 @@ const handleNotificationPress = async (notification) => {
       case 'message':
         return '📩';
       case 'mention':
+      case 'story_mention':
         return '📢';
+      case 'event_invite':
+      case 'event_reminder':
+        return '📅';
+      case 'group_post':
+        return '👥';
+      case 'repost':
+        return '🔁';
       default:
         return '🔔';
     }
@@ -221,6 +264,8 @@ const handleNotificationPress = async (notification) => {
   ========================= */
   const renderItem = ({ item }) => {
     const timeAgo = getTimeAgo(item.createdAt);
+    const { who, what } = notificationText(item);
+    const actor = notificationActors(item)[0];
 
     return (
       <TouchableOpacity
@@ -231,7 +276,7 @@ const handleNotificationPress = async (notification) => {
       >
         <View style={styles.leftSection}>
           <Image
-            source={avatarSource(item.sender?.profilePicture)}
+            source={avatarSource(actor?.profilePicture)}
             style={styles.avatar}
           />
           <Text style={styles.typeIcon}>{getNotificationIcon(item.type)}</Text>
@@ -239,8 +284,7 @@ const handleNotificationPress = async (notification) => {
 
         <View style={styles.contentSection}>
           <Text style={styles.message} numberOfLines={2}>
-            <Text style={styles.username}>{item.sender?.username}</Text>{' '}
-            {item.message}
+            <Text style={styles.username}>{who}</Text> {what}
           </Text>
           <Text style={styles.timeAgo}>{timeAgo}</Text>
         </View>
@@ -294,6 +338,14 @@ const handleNotificationPress = async (notification) => {
 
         <Text style={styles.headerTitle}>Notifications</Text>
 
+        <TouchableOpacity
+          onPress={() => navigation.navigate(ROUTES.NOTIFICATION_SETTINGS)}
+          accessibilityLabel="Notification settings"
+          style={{ marginLeft: 'auto', marginRight: 12 }}
+        >
+          <Ionicons name="settings-outline" size={22} color="#fff" />
+        </TouchableOpacity>
+
         {hasUnread && !localLoading && (
           <TouchableOpacity onPress={handleMarkAllAsRead}>
             <Text style={styles.markAllBtn}>Mark all read</Text>
@@ -301,7 +353,7 @@ const handleNotificationPress = async (notification) => {
         )}
 
         {localLoading && (
-          <ActivityIndicator size="small" color="#0095F6" />
+          <ActivityIndicator size="small" color={colors.accent} />
         )}
 
         {!hasUnread && !localLoading && <View style={{ width: 80 }} />}
@@ -365,7 +417,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   requestsRow: {
     flexDirection: 'row',
@@ -374,7 +426,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     gap: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   requestsText: {
     flex: 1,
@@ -383,7 +435,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   requestsCount: {
-    color: '#0095F6',
+    color: colors.accent,
     fontSize: 14,
     fontWeight: '700',
   },
@@ -393,7 +445,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   markAllBtn: {
-    color: '#0095F6',
+    color: colors.accent,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -407,10 +459,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 15,
     borderBottomWidth: 1,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   unread: {
-    backgroundColor: '#1a1a1a',
+    backgroundColor: colors.surfaceRaised,
   },
   leftSection: {
     position: 'relative',
@@ -420,7 +472,7 @@ const styles = StyleSheet.create({
     width: 50,
     height: 50,
     borderRadius: 25,
-    backgroundColor: '#262626',
+    backgroundColor: colors.surfaceRaised,
   },
   typeIcon: {
     position: 'absolute',
@@ -454,13 +506,13 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 4,
     marginLeft: 10,
-    backgroundColor: '#262626',
+    backgroundColor: colors.surfaceRaised,
   },
   unreadDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#0095F6',
+    backgroundColor: colors.accent,
     marginLeft: 8,
   },
   empty: {

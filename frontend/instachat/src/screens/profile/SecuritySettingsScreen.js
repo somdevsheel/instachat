@@ -23,6 +23,7 @@ import { useDispatch } from 'react-redux';
 import api from '@instachat/shared/src/services/api';
 import { logout } from '@instachat/shared/src/redux/slices/authSlice';
 import logger from '@instachat/shared/src/utils/logger';
+import colors from '../../theme/colors';
 
 /* =========================
    HELPER: Format Date
@@ -360,7 +361,7 @@ const SecuritySettingsScreen = ({ navigation }) => {
               value={twoFactorEnabled}
               onValueChange={handleToggle2FA}
               disabled={loading}
-              trackColor={{ false: '#333', true: '#0095f6' }}
+              trackColor={{ false: '#333', true: colors.accent }}
               thumbColor={twoFactorEnabled ? '#fff' : '#888'}
               ios_backgroundColor="#333"
             />
@@ -455,7 +456,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   headerTitle: {
     color: '#fff',
@@ -486,7 +487,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#1a1a1a',
+    borderBottomColor: colors.border,
   },
   rowLeft: {
     flexDirection: 'row',
@@ -522,7 +523,7 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 12,
     borderWidth: 0.5,
-    borderColor: '#1a1a1a',
+    borderColor: colors.border,
   },
   infoCardText: {
     color: '#888',
@@ -544,7 +545,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   modalTitle: {
     color: '#fff',
@@ -558,7 +559,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     backgroundColor: '#0a0a0a',
     borderBottomWidth: 0.5,
-    borderBottomColor: '#1a1a1a',
+    borderBottomColor: colors.border,
   },
   activityNoteText: {
     color: '#888',
@@ -576,13 +577,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#1a1a1a',
+    borderBottomColor: colors.border,
   },
   sessionIconContainer: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#1a1a1a',
+    backgroundColor: colors.surfaceRaised,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -608,7 +609,7 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   activeBadgeText: {
-    color: '#4ade80',
+    color: colors.success,
     fontSize: 11,
     fontWeight: '600',
   },

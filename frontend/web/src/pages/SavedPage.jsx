@@ -1,10 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { postsApi, reelsApi } from '@instachat/shared';
 import PostMedia from '../components/PostMedia.jsx';
 import PostDetailModal from '../components/PostDetailModal.jsx';
 import { RepostIcon, PlaySolidIcon } from '../components/icons.jsx';
 import { getRepostDisplayMedia } from '../utils/repost.js';
+import EmptyState from '../components/EmptyState.jsx';
+import { GridSkeleton } from '../components/Skeleton.jsx';
+import { BookmarkIcon } from '../components/icons.jsx';
+import useLoad from '../hooks/useLoad.js';
 
 const TABS = ['Posts', 'Reels'];
 
@@ -12,30 +16,15 @@ export default function SavedPage() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('Posts');
 
-  const [posts, setPosts] = useState([]);
-  const [postsLoading, setPostsLoading] = useState(true);
   const [viewingPostId, setViewingPostId] = useState(null);
-
-  const [reels, setReels] = useState([]);
-  const [reelsLoading, setReelsLoading] = useState(true);
-
-  useEffect(() => {
-    postsApi
-      .getSavedPosts()
-      .then((res) => setPosts(res?.data || []))
-      .finally(() => setPostsLoading(false));
-  }, []);
-
-  useEffect(() => {
-    reelsApi
-      .getSavedReels()
-      .then((res) => setReels(res?.data || []))
-      .finally(() => setReelsLoading(false));
-  }, []);
+  const saved = useLoad(() => postsApi.getSavedPosts());
+  const savedReels = useLoad(() => reelsApi.getSavedReels());
+  const { data: posts, loading: postsLoading } = saved;
+  const { data: reels, loading: reelsLoading } = savedReels;
 
   return (
     <div className="profile-page">
-      <h2 className="page-title" style={{ padding: 0, marginBottom: 16 }}>Saved</h2>
+      <h2 className="page-title page-title--flush">Saved</h2>
 
       <div className="profile-tabs">
         {TABS.map((tab) => (
@@ -51,9 +40,17 @@ export default function SavedPage() {
 
       {activeTab === 'Posts' && (
         <div className="profile-grid">
-          {postsLoading && <div className="centered-message">Loading…</div>}
-          {!postsLoading && posts.length === 0 && (
-            <div className="centered-message">Posts you save will show up here.</div>
+          {postsLoading && <GridSkeleton />}
+          {!postsLoading && saved.error && (
+            <EmptyState tone="error" title="Couldn't load saved posts" body={saved.error} onRetry={saved.reload} />
+          )}
+          {!postsLoading && !saved.error && posts.length === 0 && (
+            <EmptyState
+              icon={<BookmarkIcon />}
+              title="Nothing saved yet"
+              body="Tap the bookmark on a post to keep it here. Only you can see what you've saved."
+              action={{ to: '/', label: 'Browse your feed' }}
+            />
           )}
           {!postsLoading &&
             posts.map((post) => (
@@ -68,7 +65,7 @@ export default function SavedPage() {
                     <RepostIcon />
                   </span>
                 )}
-                <PostMedia media={getRepostDisplayMedia(post)} caption={post.caption} />
+                <PostMedia media={getRepostDisplayMedia(post)} caption={post.caption} size="grid" />
               </button>
             ))}
         </div>
@@ -76,9 +73,17 @@ export default function SavedPage() {
 
       {activeTab === 'Reels' && (
         <div className="profile-grid">
-          {reelsLoading && <div className="centered-message">Loading…</div>}
-          {!reelsLoading && reels.length === 0 && (
-            <div className="centered-message">Reels you save will show up here.</div>
+          {reelsLoading && <GridSkeleton />}
+          {!reelsLoading && savedReels.error && (
+            <EmptyState tone="error" title="Couldn't load saved reels" body={savedReels.error} onRetry={savedReels.reload} />
+          )}
+          {!reelsLoading && !savedReels.error && reels.length === 0 && (
+            <EmptyState
+              icon={<BookmarkIcon />}
+              title="No saved reels"
+              body="Reels you save will show up here."
+              action={{ to: '/reels', label: 'Watch reels' }}
+            />
           )}
           {!reelsLoading &&
             reels.map((reel) => (
@@ -89,7 +94,7 @@ export default function SavedPage() {
                 onClick={() => navigate('/reels', { state: { openReelId: reel._id } })}
               >
                 {reel.thumbnailUrl ? (
-                  <img className="post-media" src={reel.thumbnailUrl} alt="" />
+                  <img className="post-media" src={reel.thumbnailUrl} alt="" loading="lazy" decoding="async" />
                 ) : (
                   <video className="post-media" src={reel.videoUrl} muted />
                 )}

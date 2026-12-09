@@ -5,9 +5,20 @@ import { updateUserFollowStatus } from './reelSlice';
 /* =========================
    TOGGLE FOLLOW / UNFOLLOW
 ========================= */
+// What the UI currently shows for this user (undefined if unknown).
+const currentFollowing = (state, userId) => {
+  const cached = state.follow?.followingStatus?.[userId];
+  if (cached !== undefined) return !!cached;
+  const reel = state.reels?.reels?.find((r) => r.user?._id === userId);
+  return reel ? !!reel.user.isFollowing : undefined;
+};
+
 export const toggleFollow = createAsyncThunk(
   'follow/toggle',
-  async (userId, { rejectWithValue, dispatch }) => {
+  async (userId, { rejectWithValue, dispatch, getState }) => {
+    // Optimistic: show the new state in reels at once, undo on failure.
+    const before = currentFollowing(getState(), userId);
+    if (before !== undefined) dispatch(updateUserFollowStatus({ userId, following: !before }));
     try {
       if (!userId) {
         throw new Error('User ID is required');
@@ -36,6 +47,7 @@ export const toggleFollow = createAsyncThunk(
 
       return payload;
     } catch (err) {
+      if (before !== undefined) dispatch(updateUserFollowStatus({ userId, following: before }));
       return rejectWithValue(
         err?.response?.data?.message || err.message || 'Follow failed'
       );

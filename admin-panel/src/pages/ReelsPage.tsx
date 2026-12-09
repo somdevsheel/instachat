@@ -9,10 +9,12 @@ import {
   PageHeader, SearchBar, Pagination as PaginationUI,
   LoadingState, EmptyState, Avatar, ConfirmModal,
 } from '../components/UI';
+import { useSelection, SelectBox, BulkBar } from '../components/Bulk';
 import { formatNumber, timeAgo, truncate, formatDate } from '../utils/helpers';
 
 export default function ReelsPage() {
   const [reels, setReels] = useState<Reel[]>([]);
+  const selection = useSelection(reels.map((x) => x._id));
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 20, total: 0, pages: 0 });
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -117,12 +119,24 @@ export default function ReelsPage() {
         <SearchBar value={search} onChange={setSearch} placeholder="Search by caption..." />
       </div>
 
+      <BulkBar
+        type="reels"
+        selection={selection}
+        onDone={() => fetchReels(pagination.page)}
+        options={[
+          { action: 'delete', label: 'Delete reels', icon: <Trash2 className="w-3.5 h-3.5" />, danger: true, confirm: 'The selected reels and their videos will be permanently deleted.' },
+        ]}
+      />
+
       <div className="card overflow-hidden">
         {loading ? <LoadingState /> : reels.length === 0 ? <EmptyState title="No reels found" /> : (
           <div className="overflow-x-auto">
             <table className="admin-table">
               <thead>
                 <tr>
+                  <th className="w-8">
+                    <SelectBox checked={selection.allSelected} onChange={selection.toggleAll} label="Select all on this page" />
+                  </th>
                   <th>Reel</th>
                   <th>Author</th>
                   <th>Views</th>
@@ -135,6 +149,9 @@ export default function ReelsPage() {
               <tbody>
                 {reels.map((reel) => (
                   <tr key={reel._id} className="group">
+                    <td>
+                      <SelectBox checked={selection.isSelected(reel._id)} onChange={() => selection.toggle(reel._id)} label="Select row" />
+                    </td>
                     <td>
                       <div className="flex items-center gap-3 cursor-pointer" onClick={() => openPreview(reel)}>
                         <div className="w-10 h-14 rounded-lg bg-hover overflow-hidden flex-shrink-0 relative group/thumb">

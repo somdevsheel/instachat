@@ -3,6 +3,7 @@ import { useDispatch } from 'react-redux';
 import { updateProfile } from '@instachat/shared';
 import { uploadMediaFile } from '../utils/uploadMedia.js';
 import Avatar from './Avatar.jsx';
+import Modal from './Modal.jsx';
 
 export default function EditProfileModal({ profile, onClose }) {
   const dispatch = useDispatch();
@@ -59,81 +60,79 @@ export default function EditProfileModal({ profile, onClose }) {
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <h2 className="page-title" style={{ padding: 0, marginBottom: 16 }}>
-          Edit profile
-        </h2>
+    <Modal onClose={onClose} labelledBy="edit-profile-title">
+      <h2 id="edit-profile-title" className="modal-title">
+        Edit profile
+      </h2>
 
-        <form onSubmit={handleSave}>
-          <div className="edit-avatar-row">
-            <Avatar src={avatarPreview} username={username} size={64} />
-            <button
-              type="button"
-              className="follow-button"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Change photo
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              hidden
-              onChange={handleFileChange}
-            />
-          </div>
-
-          <label className="form-label">Username</label>
+      <form onSubmit={handleSave}>
+        <div className="edit-avatar-row">
+          <Avatar src={avatarPreview} username={username} size={64} />
+          <button
+            type="button"
+            className="follow-button"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            Change photo
+          </button>
           <input
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            className="form-input"
-            maxLength={30}
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            hidden
+            onChange={handleFileChange}
           />
+        </div>
 
-          <label className="form-label">Bio</label>
-          <textarea
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            className="form-input"
-            rows={3}
-            maxLength={150}
-          />
+        <label className="form-label" htmlFor="edit-profile-username">Username</label>
+        <input id="edit-profile-username"
+          type="text"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          className="form-input"
+          maxLength={30}
+        />
 
-          <label className="form-label">Location</label>
-          <input
-            type="text"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            className="form-input"
-            placeholder="Where are you based?"
-            maxLength={100}
-          />
+        <label className="form-label" htmlFor="edit-profile-bio">Bio</label>
+        <textarea id="edit-profile-bio"
+          value={bio}
+          onChange={(e) => setBio(e.target.value)}
+          className="form-input"
+          rows={3}
+          maxLength={150}
+        />
 
-          <label className="form-label">Website</label>
-          <input
-            type="text"
-            value={website}
-            onChange={(e) => setWebsite(e.target.value)}
-            className="form-input"
-            placeholder="yourwebsite.com"
-            maxLength={200}
-          />
+        <label className="form-label" htmlFor="edit-profile-location">Location</label>
+        <input id="edit-profile-location"
+          type="text"
+          value={location}
+          onChange={(e) => setLocation(e.target.value)}
+          className="form-input"
+          placeholder="Where are you based?"
+          maxLength={100}
+        />
 
-          {error && <div className="auth-error">{error}</div>}
+        <label className="form-label" htmlFor="edit-profile-website">Website</label>
+        <input id="edit-profile-website"
+          type="text"
+          value={website}
+          onChange={(e) => setWebsite(e.target.value)}
+          className="form-input"
+          placeholder="yourwebsite.com"
+          maxLength={200}
+        />
 
-          <div className="modal-actions">
-            <button type="button" className="modal-cancel" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="follow-button" disabled={submitting}>
-              {submitting ? 'Saving…' : 'Save'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        {error && <div className="auth-error">{error}</div>}
+
+        <div className="modal-actions">
+          <button type="button" className="modal-cancel" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="follow-button" disabled={submitting}>
+            {submitting ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

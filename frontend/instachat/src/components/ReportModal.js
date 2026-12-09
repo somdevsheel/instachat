@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { submitReport } from "@instachat/shared/src/api/report.api";
+import colors from '../theme/colors';
 
 /**
  * ======================================================
@@ -197,7 +198,7 @@ export default function ReportModal({ visible, onClose, targetType, targetId }) 
           {/* ====== STEP 3: SUBMITTING ====== */}
           {step === "submitting" && (
             <View style={styles.centerContent}>
-              <ActivityIndicator size="large" color="#0095f6" />
+              <ActivityIndicator size="large" color={colors.accent} />
               <Text style={styles.loadingText}>Submitting report...</Text>
             </View>
           )}
@@ -238,7 +239,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   sheet: {
-    backgroundColor: "#1a1a1a",
+    backgroundColor: colors.surfaceRaised,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     maxHeight: "80%",
@@ -260,7 +261,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 0.5,
-    borderBottomColor: "#2e2e2e",
+    borderBottomColor: colors.border,
   },
   title: {
     color: "#fff",
@@ -291,7 +292,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: "#2e2e2e",
+    borderBottomColor: colors.border,
     gap: 12,
   },
   reasonText: {
@@ -311,14 +312,14 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
   },
   selectedReasonText: {
-    color: "#0095f6",
+    color: colors.accent,
     fontSize: 13,
     fontWeight: "600",
   },
   textInput: {
     backgroundColor: "#111",
     borderWidth: 1,
-    borderColor: "#2e2e2e",
+    borderColor: colors.border,
     borderRadius: 12,
     marginHorizontal: 16,
     marginTop: 12,
@@ -336,7 +337,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   submitBtn: {
-    backgroundColor: "#ed4956",
+    backgroundColor: colors.danger,
     marginHorizontal: 16,
     marginTop: 16,
     borderRadius: 12,
@@ -375,7 +376,7 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   doneBtn: {
-    backgroundColor: "#0095f6",
+    backgroundColor: colors.accent,
     borderRadius: 12,
     paddingVertical: 12,
     paddingHorizontal: 48,

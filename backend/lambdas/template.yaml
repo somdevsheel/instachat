@@ -6,8 +6,18 @@ Description: >
   these functions write the derived files next to it:
     users/U/posts/images/F.ext -> images/thumbnail/F.webp, images/medium/F.webp
     users/U/posts/videos/F.ext -> videos/thumbnails/F.jpg
+    users/U/reels/F.ext        -> reels/hls/F/index.m3u8 (MediaConvert, optional)
   The bucket itself is not managed here (it already exists); see
   DEPLOYMENT.md section 3 for the one-time setup and the deploy commands.
+
+Metadata:
+  # W1030: cfn-lint checks the empty defaults of ApiBaseUrl/MediaWebhookSecret
+  # against the resources that use them, but those resources only exist when
+  # EnableReelStreaming is 'true', and the StreamingNeedsApi rule then
+  # requires real values.
+  cfn-lint:
+    config:
+      ignore_checks: [W1030]
 
 Parameters:
   MediaBucketName:
@@ -16,6 +26,36 @@ Parameters:
   LogRetentionDays:
     Type: Number
     Default: 30
+  EnableReelStreaming:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: >
+      Transcode reels to adaptive HLS with MediaConvert (billed per output
+      minute). With 'false' reels keep playing as plain MP4.
+  ApiBaseUrl:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^https://[^/]+$'
+    Description: Public API origin, e.g. https://api.yourdomain.com (needed for reel streaming).
+  MediaWebhookSecret:
+    Type: String
+    Default: ''
+    NoEcho: true
+    AllowedPattern: '^$|^.{32,}$'
+    Description: Same value as MEDIA_WEBHOOK_SECRET in backend/.env (needed for reel streaming).
+
+Conditions:
+  StreamingEnabled: !Equals [!Ref EnableReelStreaming, 'true']
+
+Rules:
+  StreamingNeedsApi:
+    RuleCondition: !Equals [!Ref EnableReelStreaming, 'true']
+    Assertions:
+      - Assert: !Not [!Equals [!Ref ApiBaseUrl, '']]
+        AssertDescription: Reel streaming needs ApiBaseUrl.
+      - Assert: !Not [!Equals [!Ref MediaWebhookSecret, '']]
+        AssertDescription: Reel streaming needs MediaWebhookSecret (32+ characters).
 
 Globals:
   Function:
@@ -113,6 +153,176 @@ Resources:
       DockerContext: .
       Dockerfile: Dockerfile
       DockerTag: media-v1
+
+  # ---------------------------------------------------------------- reels
+  # Upload -> ReelTranscoder starts a MediaConvert job -> the job's
+  # COMPLETE/ERROR event -> TranscodeFinishedRule -> API destination ->
+  # POST /api/v1/internal/media-events, which sets the reel's hlsUrl.
+
+  ReelTranscoderFunction:
+    Type: AWS::Serverless::Function
+    Condition: StreamingEnabled
+    Properties:
+      Description: Starts a MediaConvert HLS job for each uploaded reel.
+      PackageType: Image
+      ImageConfig:
+        Command: ['reelTranscoder.handler']
+      MemorySize: 256
+      Timeout: 30
+      Environment:
+        Variables:
+          MEDIACONVERT_ROLE_ARN: !GetAtt MediaConvertRole.Arn
+          MEDIACONVERT_QUEUE_ARN: !Sub arn:${AWS::Partition}:mediaconvert:${AWS::Region}:${AWS::AccountId}:queues/Default
+      LoggingConfig:
+        LogGroup: !Ref ReelTranscoderLogs
+      DeadLetterQueue:
+        Type: SQS
+        TargetArn: !GetAtt FailedMediaEvents.Arn
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: mediaconvert:CreateJob
+              Resource: !Sub arn:${AWS::Partition}:mediaconvert:${AWS::Region}:${AWS::AccountId}:queues/Default
+            - Effect: Allow
+              Action: iam:PassRole
+              Resource: !GetAtt MediaConvertRole.Arn
+              Condition:
+                StringEquals:
+                  iam:PassedToService: mediaconvert.amazonaws.com
+      Events:
+        ReelUploaded:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source: [aws.s3]
+              detail-type: [Object Created]
+              detail:
+                bucket:
+                  name: [!Ref MediaBucketName]
+                object:
+                  # The extensions the API issues (reel.controller.js presign);
+                  # the HLS output (.m3u8/.ts) never matches.
+                  key:
+                    - { wildcard: 'users/*/reels/*.mp4' }
+                    - { wildcard: 'users/*/reels/*.quicktime' }
+                    - { wildcard: 'users/*/reels/*.x-matroska' }
+    Metadata:
+      DockerContext: .
+      Dockerfile: Dockerfile
+      DockerTag: media-v1
+
+  # Assumed by MediaConvert while it runs a job: read the upload, write the stream.
+  MediaConvertRole:
+    Type: AWS::IAM::Role
+    Condition: StreamingEnabled
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: mediaconvert.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: reel-media
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${MediaBucketName}/users/*/reels/*
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${MediaBucketName}/users/*/reels/hls/*
+
+  # EventBridge stores the key in Secrets Manager and sends it as a header.
+  MediaWebhookConnection:
+    Type: AWS::Events::Connection
+    Condition: StreamingEnabled
+    Properties:
+      AuthorizationType: API_KEY
+      AuthParameters:
+        ApiKeyAuthParameters:
+          ApiKeyName: X-Media-Webhook-Key
+          ApiKeyValue: !Ref MediaWebhookSecret
+
+  MediaWebhookDestination:
+    Type: AWS::Events::ApiDestination
+    Condition: StreamingEnabled
+    Properties:
+      ConnectionArn: !GetAtt MediaWebhookConnection.Arn
+      InvocationEndpoint: !Sub ${ApiBaseUrl}/api/v1/internal/media-events
+      HttpMethod: POST
+      InvocationRateLimitPerSecond: 10
+
+  MediaWebhookInvokeRole:
+    Type: AWS::IAM::Role
+    Condition: StreamingEnabled
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: invoke-media-webhook
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: events:InvokeApiDestination
+                Resource: !GetAtt MediaWebhookDestination.Arn
+
+  TranscodeFinishedRule:
+    Type: AWS::Events::Rule
+    Condition: StreamingEnabled
+    Properties:
+      Description: Tell the API when a reel's HLS job finishes or fails.
+      EventPattern:
+        source: [aws.mediaconvert]
+        detail-type: [MediaConvert Job State Change]
+        detail:
+          status: [COMPLETE, ERROR]
+          userMetadata:
+            app: [instachat]
+      Targets:
+        - Id: api
+          Arn: !GetAtt MediaWebhookDestination.Arn
+          RoleArn: !GetAtt MediaWebhookInvokeRole.Arn
+          # The API being down for a deploy shouldn't lose events.
+          RetryPolicy:
+            MaximumRetryAttempts: 50
+            MaximumEventAgeInSeconds: 86400
+          DeadLetterConfig:
+            Arn: !GetAtt FailedMediaEvents.Arn
+
+  FailedMediaEventsPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Condition: StreamingEnabled
+    Properties:
+      Queues: [!Ref FailedMediaEvents]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt FailedMediaEvents.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !GetAtt TranscodeFinishedRule.Arn
+
+  ReelTranscoderLogs:
+    Type: AWS::Logs::LogGroup
+    Condition: StreamingEnabled
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
 
   ImageProcessorLogs:
     Type: AWS::Logs::LogGroup

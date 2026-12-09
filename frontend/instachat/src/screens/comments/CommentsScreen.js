@@ -1,17 +1,13 @@
-//   /* ====================================================
-//      1️⃣ FIX: REMOVE WHITE NAVIGATION HEADER
-//   ==================================================== */
-//   useLayoutEffect(() => {
-//     navigation.setOptions({
-//       headerShown: false, // This removes the "COMMENTS" header with the arrow
-//     });
-//   }, [navigation]);
-
-import React, { useEffect, useState, useCallback, useRef, useLayoutEffect } from 'react';
+import React, {
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+  useLayoutEffect,
+} from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   FlatList,
   TextInput,
   TouchableOpacity,
@@ -20,17 +16,24 @@ import {
   Image,
   Keyboard,
   Animated,
+  Alert,
+  RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSelector } from 'react-redux';
-
 import { getComments, addComment } from '@instachat/shared/src/api/Comments.api';
 import { getReelComments, addReelComment } from '@instachat/shared/src/api/reels.api';
+import { deleteComment } from '@instachat/shared/src/api/Posts.api';
+import ReportModal from '../../components/ReportModal';
 import { ROUTES } from '../../navigation/routes.constants';
 import { avatarSource } from '../../utils/avatar';
 import logger from '@instachat/shared/src/utils/logger';
+import colors from '../../theme/colors';
+import { styles } from './CommentsScreen.styles';
+import usePullToRefresh from '../../hooks/usePullToRefresh';
+
 
 const CommentsScreen = () => {
   const navigation = useNavigation();
@@ -39,13 +42,15 @@ const CommentsScreen = () => {
   const { user: currentUser } = useSelector(state => state.auth);
 
   // ✅ Support both posts and reels
-  const { postId, reelId, type = 'post' } = route.params || {};
+  // ownerId: the post's/reel's author, who may delete any comment on it.
+  const { postId, reelId, type = 'post', ownerId } = route.params || {};
   const contentId = type === 'reel' ? reelId : postId;
 
   const [comments, setComments] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [reportingId, setReportingId] = useState(null);
 
   const inputRef = useRef(null);
   const flatListRef = useRef(null);
@@ -113,6 +118,7 @@ const CommentsScreen = () => {
       setLoading(false);
     }
   }, [contentId, type]);
+  const { refreshing, onRefresh } = usePullToRefresh(loadComments);
 
   useEffect(() => {
     loadComments();
@@ -147,6 +153,35 @@ const CommentsScreen = () => {
     } finally {
       setSending(false);
     }
+  };
+
+  /* =========================
+     DELETE / REPORT (LONG PRESS)
+  ========================= */
+  const handleCommentOptions = (item) => {
+    const isAuthor = item?.user?._id === currentUser?._id;
+    const canDelete = isAuthor || (!!ownerId && ownerId === currentUser?._id);
+    const options = [];
+
+    if (canDelete) {
+      options.push({
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteComment(item._id);
+            setComments(prev => prev.filter(c => c._id !== item._id));
+          } catch (err) {
+            Alert.alert('Error', err?.response?.data?.message || 'Failed to delete comment');
+          }
+        },
+      });
+    }
+    if (!isAuthor) {
+      options.push({ text: 'Report', onPress: () => setReportingId(item._id) });
+    }
+    options.push({ text: 'Cancel', style: 'cancel' });
+    Alert.alert('Comment', '', options);
   };
 
   /* =========================
@@ -186,7 +221,12 @@ const CommentsScreen = () => {
      RENDER COMMENT ITEM
   ========================= */
   const renderItem = ({ item }) => (
-    <View style={styles.commentRow}>
+    <TouchableOpacity
+      style={styles.commentRow}
+      activeOpacity={0.8}
+      onLongPress={() => handleCommentOptions(item)}
+      delayLongPress={300}
+    >
       <TouchableOpacity 
         onPress={() => handleUserPress(item?.user?._id, item?.user?.username)} 
         activeOpacity={0.7}
@@ -219,7 +259,7 @@ const CommentsScreen = () => {
         <Ionicons name="heart-outline" size={14} color="#888" />
         {item?.likesCount > 0 && <Text style={styles.likeCount}>{item.likesCount}</Text>}
       </TouchableOpacity>
-    </View>
+    </TouchableOpacity>
   );
 
   return (
@@ -242,6 +282,7 @@ const CommentsScreen = () => {
         </View>
       ) : (
         <FlatList
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.textSecondary} />}
           ref={flatListRef}
           data={comments}
           keyExtractor={(item) => item._id}
@@ -290,163 +331,22 @@ const CommentsScreen = () => {
         {input.trim() ? (
           <TouchableOpacity onPress={handleSend} disabled={sending} style={styles.sendBtn}>
             {sending ? (
-              <ActivityIndicator size="small" color="#0095F6" />
+              <ActivityIndicator size="small" color={colors.accent} />
             ) : (
-              <Ionicons name="arrow-up-circle" size={32} color="#0095F6" />
+              <Ionicons name="arrow-up-circle" size={32} color={colors.accent} />
             )}
           </TouchableOpacity>
         ) : null}
       </Animated.View>
+
+      <ReportModal
+        visible={!!reportingId}
+        onClose={() => setReportingId(null)}
+        targetType="comment"
+        targetId={reportingId}
+      />
     </View>
   );
 };
 
 export default CommentsScreen;
-
-/* =========================
-   STYLES
-========================= */
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#262626',
-  },
-  handleContainer: {
-    alignItems: 'center',
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  handle: {
-    width: 40,
-    height: 4,
-    backgroundColor: '#666',
-    borderRadius: 2,
-  },
-  header: {
-    alignItems: 'center',
-    paddingBottom: 14,
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#404040',
-  },
-  title: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  loader: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  listContent: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 16,
-    flexGrow: 1,
-  },
-  commentRow: {
-    flexDirection: 'row',
-    marginBottom: 20,
-    alignItems: 'flex-start',
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    marginRight: 12,
-  },
-  commentContent: {
-    flex: 1,
-  },
-  commentHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 2,
-  },
-  username: {
-    color: '#fff',
-    fontWeight: '600',
-    fontSize: 13,
-    marginRight: 8,
-  },
-  timeText: {
-    color: '#888',
-    fontSize: 12,
-  },
-  commentText: {
-    color: '#fff',
-    fontSize: 14,
-    lineHeight: 20,
-    marginBottom: 6,
-  },
-  replyBtn: {
-    paddingVertical: 2,
-  },
-  replyText: {
-    color: '#888',
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  likeBtn: {
-    alignItems: 'center',
-    paddingLeft: 12,
-    paddingTop: 4,
-  },
-  likeCount: {
-    color: '#888',
-    fontSize: 11,
-    marginTop: 2,
-  },
-  empty: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: 60,
-  },
-  emptyTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
-    marginBottom: 8,
-  },
-  emptySubtitle: {
-    color: '#888',
-    fontSize: 14,
-  },
-  inputBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    borderTopWidth: 0.5,
-    borderTopColor: '#404040',
-    backgroundColor: '#262626',
-  },
-  inputAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    marginRight: 12,
-  },
-  inputWrapper: {
-    flex: 1,
-    backgroundColor: '#404040',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: Platform.OS === 'ios' ? 10 : 6,
-    marginRight: 8,
-    minHeight: 40,
-    justifyContent: 'center',
-  },
-  input: {
-    color: '#fff',
-    fontSize: 14,
-    maxHeight: 80,
-    paddingTop: 0,
-    paddingBottom: 0,
-  },
-  sendBtn: {
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-});

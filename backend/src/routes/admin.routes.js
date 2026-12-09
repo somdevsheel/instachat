@@ -18,6 +18,7 @@ router.use(adminProtect);
    DASHBOARD
 ========================= */
 router.get('/dashboard', adminController.getDashboardStats);
+router.get('/analytics', require('../controllers/analytics.controller').productOverview);
 
 /* =========================
    USER MANAGEMENT
@@ -59,6 +60,13 @@ router.delete('/comments/:commentId', adminController.deleteComment);
 router.get('/reports', adminController.getReports);
 router.get('/reports/:reportId', adminController.getReportDetail);
 router.put('/reports/:reportId/action', adminController.takeReportAction);
+router.put('/reports/:reportId/assign', adminController.assignReport);
+router.get('/admins', adminController.getAdmins);
+
+/* =========================
+   BULK ACTIONS (same rules as the single-item endpoints)
+========================= */
+router.post('/bulk', adminController.bulkAction);
 
 /* =========================
    AUDIT LOG (superadmin only)

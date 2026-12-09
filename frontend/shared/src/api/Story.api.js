@@ -5,8 +5,61 @@ import api from '../services/api';
 // provides its own upload implementation (e.g. frontend/web uses
 // fetch+Blob against this same /media/presign + POST /stories flow) and
 // calls createStoryRecord below once the file is on S3.
-export const createStoryRecord = async ({ key, mediaType }) => {
-  const res = await api.post('/stories', { key, mediaType });
+export const createStoryRecord = async ({ key, mediaType, mentions }) => {
+  const res = await api.post('/stories', {
+    key,
+    mediaType,
+    ...(mentions?.length ? { mentions } : {}),
+  });
+  return res.data;
+};
+
+/* =========================
+   ONE STORY / ARCHIVE / REPLY
+========================= */
+export const getStory = async (storyId) => {
+  const res = await api.get(`/stories/${storyId}`);
+  return res.data;
+};
+
+/** My stories, newest first, expired ones included. */
+export const getArchive = async ({ before, limit } = {}) => {
+  const res = await api.get('/stories/archive', { params: { before, limit } });
+  return res.data;
+};
+
+/** Sent to the story's owner as a direct message. */
+export const replyToStory = async (storyId, text) => {
+  const res = await api.post(`/stories/${storyId}/reply`, { text });
+  return res.data;
+};
+
+/* =========================
+   HIGHLIGHTS
+========================= */
+export const getUserHighlights = async (userId) => {
+  const res = await api.get(`/stories/highlights/user/${userId}`);
+  return res.data;
+};
+
+export const getHighlight = async (highlightId) => {
+  const res = await api.get(`/stories/highlights/${highlightId}`);
+  return res.data;
+};
+
+export const createHighlight = async ({ title, storyIds, coverStoryId }) => {
+  const res = await api.post('/stories/highlights', { title, storyIds, coverStoryId });
+  return res.data;
+};
+
+/** { title?, addStoryIds?, removeStoryIds?, coverStoryId? } */
+export const updateHighlight = async (highlightId, changes) => {
+  const res = await api.patch(`/stories/highlights/${highlightId}`, changes);
+  return res.data;
+};
+
+export const deleteHighlight = async (highlightId) => {
+  const res = await api.delete(`/stories/highlights/${highlightId}`);
   return res.data;
 };
 

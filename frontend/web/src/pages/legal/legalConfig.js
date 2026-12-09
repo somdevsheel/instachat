@@ -23,8 +23,8 @@ export const LEGAL = {
   logRetentionDays: '[30]',
   backupRetentionDays: '[30]',
   // Bump together with TERMS_VERSION in backend/src/controllers/auth.controller.js
-  effectiveDate: '22 October 2026',
-  version: '2026-10-22',
+  effectiveDate: '9 December 2026',
+  version: '2026-12-09',
 };
 
 export const hasPlaceholders = () =>

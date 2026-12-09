@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSelector } from 'react-redux';
@@ -14,6 +15,7 @@ import api from '@instachat/shared/src/services/api';
 import { ROUTES } from '../../navigation/routes.constants';
 import { avatarSource } from '../../utils/avatar';
 import logger from '@instachat/shared/src/utils/logger';
+import colors from '../../theme/colors';
 
 const FollowingListScreen = ({ route, navigation }) => {
   const { userId } = route.params || {};
@@ -21,6 +23,13 @@ const FollowingListScreen = ({ route, navigation }) => {
 
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  // Pull-to-refresh re-runs the load effect.
+  const [reloadKey, setReloadKey] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = () => {
+    setRefreshing(true);
+    setReloadKey((k) => k + 1);
+  };
 
   // ✅ Check if viewing own profile
   const isOwnProfile = userId === authUser?._id;
@@ -54,11 +63,12 @@ const FollowingListScreen = ({ route, navigation }) => {
         logger.error('Following fetch error:', err);
       } finally {
         setLoading(false);
+        setRefreshing(false);
       }
     };
 
     fetchFollowing();
-  }, [userId, authUser, isOwnProfile]);
+  }, [userId, authUser, isOwnProfile, reloadKey]);
 
   const handleFollowToggle = async (targetUserId) => {
     const user = users.find(u => u._id === targetUserId);
@@ -113,7 +123,7 @@ const FollowingListScreen = ({ route, navigation }) => {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color="#0095F6" />
+          <ActivityIndicator size="large" color={colors.accent} />
         </View>
       </SafeAreaView>
     );
@@ -122,6 +132,7 @@ const FollowingListScreen = ({ route, navigation }) => {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <FlatList
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.textSecondary} />}
         data={users}
         keyExtractor={item => item._id}
         renderItem={({ item }) => (
@@ -210,16 +221,16 @@ const styles = StyleSheet.create({
     fontSize: 16 
   },
   followBtn: {
-    backgroundColor: '#0095F6',
+    backgroundColor: colors.accent,
     paddingHorizontal: 14,
     height: 30,
     borderRadius: 6,
     justifyContent: 'center',
   },
   followingBtn: {
-    backgroundColor: '#262626',
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: '#363636',
+    borderColor: colors.border,
   },
   followText: {
     color: 'white',

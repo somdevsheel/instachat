@@ -21,6 +21,7 @@ const storyRoutes = require('./v1/story.routes');
 const reelRoutes = require('./v1/reel.routes');
 const notificationRoutes = require('./v1/notification.routes');
 const noteRoutes = require('./v1/note.routes');
+const analyticsRoutes = require('./v1/analytics.routes');
 
 /**
  * ======================================================
@@ -29,6 +30,7 @@ const noteRoutes = require('./v1/note.routes');
  */
 const adminRoutes = require('./admin.routes');
 const reportRoutes = require('./report.routes');
+const internalRoutes = require('./internal.routes');
 
 /**
  * ======================================================
@@ -51,6 +53,7 @@ router.use('/stories', storyRoutes);
 router.use('/reels', reelRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/notes', noteRoutes);
+router.use('/analytics', analyticsRoutes);
 router.use('/groups', groupRoutes);
 router.use('/events', eventRoutes);
 router.use('/marketplace', marketplaceRoutes);
@@ -60,5 +63,6 @@ router.use('/marketplace', marketplaceRoutes);
 ========================= */
 router.use('/admin', adminRoutes);
 router.use('/reports', reportRoutes);
+router.use('/internal', internalRoutes);
 
 module.exports = router;

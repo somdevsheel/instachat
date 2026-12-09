@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { reportApi } from '@instachat/shared';
+import Modal from './Modal.jsx';
 
 const REASONS = [
   { value: 'spam', label: 'Spam' },
@@ -38,60 +39,58 @@ export default function ReportModal({ targetType, targetId, onClose }) {
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        {submitted ? (
-          <>
-            <h2 className="page-title" style={{ padding: 0, marginBottom: 12 }}>
-              Report submitted
-            </h2>
-            <p className="post-time">Thanks — our team will review this.</p>
-            <div className="modal-actions">
-              <button className="follow-button" onClick={onClose}>
-                Done
-              </button>
-            </div>
-          </>
-        ) : (
-          <form onSubmit={handleSubmit}>
-            <h2 className="page-title" style={{ padding: 0, marginBottom: 16 }}>
-              Report {targetType}
-            </h2>
+    <Modal onClose={onClose} labelledBy="report-title">
+      {submitted ? (
+        <>
+          <h2 id="report-title" className="modal-title">
+            Report submitted
+          </h2>
+          <p className="post-time">Thanks — our team will review this.</p>
+          <div className="modal-actions">
+            <button className="follow-button" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </>
+      ) : (
+        <form onSubmit={handleSubmit}>
+          <h2 id="report-title" className="modal-title">
+            Report {targetType}
+          </h2>
 
-            {REASONS.map((r) => (
-              <label key={r.value} className="report-reason-option">
-                <input
-                  type="radio"
-                  name="reason"
-                  value={r.value}
-                  checked={reason === r.value}
-                  onChange={() => setReason(r.value)}
-                />
-                {r.label}
-              </label>
-            ))}
+          {REASONS.map((r) => (
+            <label key={r.value} className="report-reason-option">
+              <input
+                type="radio"
+                name="reason"
+                value={r.value}
+                checked={reason === r.value}
+                onChange={() => setReason(r.value)}
+              />
+              {r.label}
+            </label>
+          ))}
 
-            <label className="form-label">Additional details (optional)</label>
-            <textarea
-              className="form-input"
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
+          <label className="form-label" htmlFor="report-additional-details">Additional details (optional)</label>
+          <textarea id="report-additional-details"
+            className="form-input"
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
 
-            {error && <div className="auth-error">{error}</div>}
+          {error && <div className="auth-error">{error}</div>}
 
-            <div className="modal-actions">
-              <button type="button" className="modal-cancel" onClick={onClose}>
-                Cancel
-              </button>
-              <button type="submit" className="follow-button" disabled={!reason || submitting}>
-                {submitting ? 'Submitting…' : 'Submit report'}
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
-    </div>
+          <div className="modal-actions">
+            <button type="button" className="modal-cancel" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="follow-button" disabled={!reason || submitting}>
+              {submitting ? 'Submitting…' : 'Submit report'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
   );
 }

@@ -6,10 +6,12 @@ import {
   PageHeader, Pagination as PaginationUI,
   LoadingState, EmptyState, Avatar, ConfirmModal,
 } from '../components/UI';
+import { useSelection, SelectBox, BulkBar } from '../components/Bulk';
 import { formatNumber, timeAgo } from '../utils/helpers';
 
 export default function StoriesPage() {
   const [stories, setStories] = useState<Story[]>([]);
+  const selection = useSelection(stories.map((x) => x._id));
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 20, total: 0, pages: 0 });
   const [showExpired, setShowExpired] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -59,11 +61,29 @@ export default function StoriesPage() {
         }
       />
 
+      <BulkBar
+        type="stories"
+        selection={selection}
+        onDone={() => fetchStories(pagination.page)}
+        options={[
+          { action: 'delete', label: 'Delete stories', icon: <Trash2 className="w-3.5 h-3.5" />, danger: true, confirm: 'The selected stories will be permanently deleted.' },
+        ]}
+      />
+      {stories.length > 0 && (
+        <label className="flex items-center gap-2 text-xs text-muted mb-2 px-1">
+          <SelectBox checked={selection.allSelected} onChange={selection.toggleAll} label="Select all on this page" />
+          Select all on this page
+        </label>
+      )}
+
       <div className="card overflow-hidden">
         {loading ? <LoadingState /> : stories.length === 0 ? <EmptyState title="No stories found" /> : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 p-4">
             {stories.map((story) => (
               <div key={story._id} className="group relative">
+                <div className="absolute top-2 left-2 z-10">
+                  <SelectBox checked={selection.isSelected(story._id)} onChange={() => selection.toggle(story._id)} label="Select story" />
+                </div>
                 <div className={`relative aspect-[9/16] rounded-xl overflow-hidden bg-dark-800 ${isExpired(story) ? 'opacity-50' : ''}`}>
                   {story.media?.type === 'image' ? (
                     <img src={story.media.url} alt="" className="w-full h-full object-cover" />

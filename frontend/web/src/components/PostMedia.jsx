@@ -1,34 +1,45 @@
-import React, { useState } from 'react';
+import React from 'react';
+import MediaImage from './MediaImage.jsx';
 
-export default function PostMedia({ media, caption }) {
-  const [failed, setFailed] = useState(false);
-  const src = media?.variants?.thumbnail || media?.variants?.original;
+const Unavailable = (
+  <div className="post-media post-media-fallback">
+    <span>Image unavailable</span>
+  </div>
+);
 
-  if (!src || failed) {
-    return (
-      <div className="post-media post-media-fallback">
-        <span>Image unavailable</span>
-      </div>
-    );
-  }
+/**
+ * A post's photo or video. `size="grid"` for profile/explore/saved tiles:
+ * smaller image copies, and a video shows its poster frame (or only its
+ * metadata) instead of loading the whole file.
+ */
+export default function PostMedia({ media, caption, size = 'full' }) {
+  if (!media?.variants?.original) return Unavailable;
 
-  if (media?.type === 'video') {
+  if (media.type === 'video') {
+    const poster = media.variants.thumbnail || undefined;
+    if (size === 'grid' && poster) {
+      return <MediaImage media={media} size="grid" className="post-media" alt={caption || 'video'} placeholder={Unavailable} />;
+    }
     return (
       <video
         className="post-media"
         src={media.variants.original}
-        controls
-        onError={() => setFailed(true)}
+        poster={poster}
+        preload={size === 'grid' ? 'metadata' : 'auto'}
+        controls={size !== 'grid'}
+        muted={size === 'grid'}
+        playsInline
       />
     );
   }
 
   return (
-    <img
+    <MediaImage
+      media={media}
+      size={size}
       className="post-media"
-      src={src}
       alt={caption || 'post'}
-      onError={() => setFailed(true)}
+      placeholder={Unavailable}
     />
   );
 }

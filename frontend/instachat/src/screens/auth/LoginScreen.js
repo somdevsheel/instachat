@@ -82,7 +82,7 @@ const LoginScreen = ({ navigation }) => {
       <TextInput
         style={styles.input}
         placeholder="Email"
-        placeholderTextColor="#999"
+        placeholderTextColor={colors.textFaint}
         value={email}
         onChangeText={setEmail}
         autoCapitalize="none"
@@ -94,7 +94,7 @@ const LoginScreen = ({ navigation }) => {
       <TextInput
         style={styles.input}
         placeholder="Password"
-        placeholderTextColor="#999"
+        placeholderTextColor={colors.textFaint}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: colors.bg,
     paddingHorizontal: 16,
   },
 
@@ -159,19 +159,19 @@ const styles = StyleSheet.create({
     fontSize: 32,
     fontWeight: 'bold',
     marginBottom: 40,
-    color: '#000',
+    color: colors.textPrimary,
   },
 
   input: {
     width: '100%',
     padding: 14,
-    backgroundColor: '#FAFAFA',
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: '#DBDBDB',
+    borderColor: colors.border,
     borderRadius: 6,
     marginBottom: 14,
     fontSize: 16,
-    color: '#000',
+    color: colors.textPrimary,
   },
 
   forgotLink: {

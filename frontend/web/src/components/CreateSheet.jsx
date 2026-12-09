@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { XIcon, ImageIcon, ReelsIcon, CirclePlusIcon } from './icons.jsx';
+import { useDialog } from './Modal.jsx';
 
 const OPTIONS = [
   {
@@ -28,6 +29,8 @@ const OPTIONS = [
 
 export default function CreateSheet({ onClose }) {
   const navigate = useNavigate();
+  const sheetRef = useRef(null);
+  useDialog(sheetRef, onClose);
 
   const pick = (mode) => {
     onClose();
@@ -36,9 +39,17 @@ export default function CreateSheet({ onClose }) {
 
   return (
     <div className="create-sheet-backdrop" onClick={onClose}>
-      <div className="create-sheet" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={sheetRef}
+        className="create-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="create-sheet-title"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="create-sheet-header">
-          <span className="create-sheet-title">Create</span>
+          <span id="create-sheet-title" className="create-sheet-title">Create</span>
           <button className="create-sheet-close" onClick={onClose} aria-label="Close">
             <XIcon size={16} />
           </button>

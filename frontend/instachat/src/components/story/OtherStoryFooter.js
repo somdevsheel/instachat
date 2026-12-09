@@ -12,16 +12,16 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getOrCreateChat, sendMessage } from '@instachat/shared/src/api/Chat.api';
-import { reactToStory } from '@instachat/shared/src/api/Story.api';
+import { reactToStory, replyToStory } from '@instachat/shared/src/api/Story.api';
 import logger from '@instachat/shared/src/utils/logger';
+import colors from '../../theme/colors';
 
 // Reaction options
 const REACTIONS = [
-  { type: 'like', emoji: '❤️', color: '#ff3b30' },
-  { type: 'love', emoji: '😍', color: '#ff3b30' },
+  { type: 'like', emoji: '❤️', color: colors.danger },
+  { type: 'love', emoji: '😍', color: colors.danger },
   { type: 'haha', emoji: '😂', color: '#ffd700' },
-  { type: 'wow', emoji: '😮', color: '#0095f6' },
+  { type: 'wow', emoji: '😮', color: colors.accent },
   { type: 'sad', emoji: '😢', color: '#a0a0a0' },
   { type: 'angry', emoji: '😡', color: '#ff6b00' },
 ];
@@ -229,17 +229,8 @@ const OtherStoryFooter = ({
     Keyboard.dismiss();
 
     try {
-      // 3️⃣ Get or create chat
-      const chatRes = await getOrCreateChat(receiverId);
-      const chat = chatRes.data;
-
-      // 4️⃣ Send message
-      await sendMessage({
-        chatId: chat._id,
-        receiverId,
-        text: messageText,
-        storyId,
-      });
+      // 3️⃣ Sent to the owner as a direct message (linked to the story)
+      await replyToStory(storyId, messageText);
 
       // 5️⃣ Clear input
       setText('');
@@ -306,7 +297,7 @@ const OtherStoryFooter = ({
               {sending ? (
                 <ActivityIndicator size="small" color="#fff" />
               ) : (
-                <Ionicons name="paper-plane" size={18} color="#0095f6" />
+                <Ionicons name="paper-plane" size={18} color={colors.accent} />
               )}
             </TouchableOpacity>
           )}

@@ -4,8 +4,16 @@ const Story = require('../models/Story');
 const Comment = require('../models/Comment');
 const User = require('../models/user.model');
 const Notification = require('../models/notification.model');
+const MediaTranscode = require('../models/mediaTranscode.model');
 const engagement = require('./engagement.service');
-const { urlToKey, derivedKeys, collectMediaKeys, deleteS3Keys } = require('../utils/s3Media');
+const {
+  urlToKey,
+  derivedKeys,
+  collectMediaKeys,
+  deleteS3Keys,
+  deleteS3Prefixes,
+  reelHlsPrefix,
+} = require('../utils/s3Media');
 
 /**
  * ======================================================
@@ -52,10 +60,10 @@ const deleteReel = async (reelId) => {
     ),
   ]);
 
-  await deleteS3Keys([
-    reel.videoKey,
-    ...derivedKeys(reel.videoKey),
-    urlToKey(reel.thumbnailUrl),
+  await Promise.all([
+    deleteS3Keys([reel.videoKey, ...derivedKeys(reel.videoKey), urlToKey(reel.thumbnailUrl)]),
+    deleteS3Prefixes([reelHlsPrefix(reel.videoKey)]),
+    MediaTranscode.deleteMany({ videoKey: reel.videoKey }),
   ]);
   return true;
 };
@@ -65,6 +73,11 @@ const deleteStory = async (storyId) => {
   if (!story) return false;
 
   await Story.deleteOne({ _id: story._id });
+  // Out of any highlights; a highlight left empty goes too.
+  const Highlight = require('../models/highlight.model');
+  await Highlight.updateMany({ stories: story._id }, { $pull: { stories: story._id } });
+  await Highlight.updateMany({ cover: story._id }, { $set: { cover: null } });
+  await Highlight.deleteMany({ stories: { $size: 0 } });
   await deleteS3Keys(collectMediaKeys(story.media));
   return true;
 };

@@ -40,6 +40,41 @@ export const getOrCreateChat = createAsyncThunk(
 );
 
 /**
+ * Create a group chat ({ name?, userIds }); it goes to the top of the inbox.
+ */
+export const createGroup = createAsyncThunk(
+  'chat/createGroup',
+  async ({ name, userIds }, { rejectWithValue }) => {
+    try {
+      const response = await api.post('/chats/groups', { name, userIds });
+      return response.data.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to create group');
+    }
+  }
+);
+
+/**
+ * Re-load one chat (members, name, admins) after `group_updated`, or
+ * when a chat is opened that isn't in the inbox yet.
+ */
+export const refreshChat = createAsyncThunk(
+  'chat/refreshChat',
+  async (chatId, { rejectWithValue }) => {
+    try {
+      const response = await api.get(`/chats/${chatId}/details`);
+      return response.data.data;
+    } catch (error) {
+      return rejectWithValue({
+        chatId,
+        status: error.response?.status,
+        message: error.response?.data?.message || 'Failed to load chat',
+      });
+    }
+  }
+);
+
+/**
  * Fetch messages of a chat
  */
 export const fetchMessages = createAsyncThunk(
@@ -105,7 +140,10 @@ export const fetchOlderMessages = createAsyncThunk(
  */
 export const sendMessage = createAsyncThunk(
   'chat/sendMessage',
-  async ({ chatId, receiverId, text, sharedPostId, sharedReelId, attachment }, { rejectWithValue }) => {
+  async (
+    { chatId, receiverId, text, sharedPostId, sharedReelId, attachment, replyTo },
+    { rejectWithValue }
+  ) => {
     try {
       const response = await api.post('/chats/message', {
         chatId,
@@ -114,7 +152,7 @@ export const sendMessage = createAsyncThunk(
         sharedPostId,
         sharedReelId,
         attachment,
-        encryptionMode: 'plain',
+        ...(replyTo ? { replyTo } : {}),
       });
       return response.data.data;
     } catch (error) {
@@ -142,6 +180,49 @@ export const deleteMessage = createAsyncThunk(
   }
 );
 
+/** Reactions the API accepts (one per person per message). */
+export const MESSAGE_REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+
+/**
+ * React to a message. Pass emoji: null to remove your reaction.
+ */
+export const reactToMessage = createAsyncThunk(
+  'chat/reactToMessage',
+  async ({ messageId, emoji }, { rejectWithValue }) => {
+    try {
+      const response = await api.put(`/chats/message/${messageId}/reaction`, { emoji });
+      return response.data.data; // { messageId, reactions }
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to react');
+    }
+  }
+);
+
+/** How long "Unsend" can be undone before it is sent to the server. */
+export const UNSEND_UNDO_MS = 5000;
+
+/**
+ * Unsend a message with an undo window: the message is hidden at once
+ * (`pendingUnsend`), and only unsent for everyone after UNSEND_UNDO_MS.
+ * Returns undo(), which restores it if called in time. The timer keeps
+ * running if the user leaves the chat, so the unsend still happens.
+ */
+export const scheduleUnsend = (dispatch, messageId, delayMs = UNSEND_UNDO_MS) => {
+  dispatch(chatSlice.actions.unsendPending(messageId));
+  let done = false;
+  const timer = setTimeout(() => {
+    done = true;
+    dispatch(deleteMessage({ messageId, mode: 'everyone' }));
+  }, delayMs);
+  return () => {
+    if (done) return false;
+    clearTimeout(timer);
+    done = true;
+    dispatch(chatSlice.actions.unsendCancelled(messageId));
+    return true;
+  };
+};
+
 /**
  * ✅ Fetch unread message count
  */
@@ -162,6 +243,24 @@ export const fetchUnreadCount = createAsyncThunk(
 /* =========================
    SLICE
 ========================= */
+
+/** Replace a chat in the inbox (keeping its preview/unread count) or add it. */
+const upsertChat = (state, chat) => {
+  if (!chat?._id) return;
+  const i = state.chats.findIndex(c => c._id === chat._id);
+  if (i === -1) {
+    state.chats.unshift(chat);
+  } else {
+    const prev = state.chats[i];
+    state.chats[i] = {
+      ...prev,
+      ...chat,
+      lastMessage: chat.lastMessage?._id ? chat.lastMessage : prev.lastMessage,
+      unreadCount: prev.unreadCount,
+    };
+  }
+  if (state.activeChat?._id === chat._id) state.activeChat = state.chats.find(c => c._id === chat._id);
+};
 
 const chatSlice = createSlice({
   name: 'chat',
@@ -212,12 +311,36 @@ const chatSlice = createSlice({
         if (msg) {
           msg.deletedForEveryone = true;
           msg.deletedAt = new Date().toISOString();
+          msg.reactions = [];
+        }
+        // A reply quoting it now says "unavailable".
+        for (const m of state.messages) {
+          if (m.replyTo && typeof m.replyTo === 'object' && m.replyTo._id === messageId) {
+            m.replyTo.deletedForEveryone = true;
+          }
         }
       } else if (mode === 'me') {
         state.messages = state.messages.filter(
           m => m._id !== messageId
         );
       }
+    },
+
+    // Someone (else) reacted: socket `message_reaction`.
+    messageReactionUpdated: (state, action) => {
+      const { messageId, reactions } = action.payload;
+      const msg = state.messages.find(m => m._id === messageId);
+      if (msg) msg.reactions = reactions;
+    },
+
+    unsendPending: (state, action) => {
+      const msg = state.messages.find(m => m._id === action.payload);
+      if (msg) msg.pendingUnsend = true;
+    },
+
+    unsendCancelled: (state, action) => {
+      const msg = state.messages.find(m => m._id === action.payload);
+      if (msg) delete msg.pendingUnsend;
     },
 
     markChatRead: (state, action) => {
@@ -233,6 +356,19 @@ const chatSlice = createSlice({
             user: readerId,
             readAt: new Date().toISOString(),
           });
+        }
+      });
+    },
+
+    // `userId`'s device got this chat's messages (socket `messages_delivered`).
+    messagesDelivered: (state, action) => {
+      const { chatId, userId, at } = action.payload;
+      state.messages.forEach((msg) => {
+        if (msg.chat && String(msg.chat?._id || msg.chat) !== String(chatId)) return;
+        if (String(msg.sender?._id || msg.sender) === String(userId)) return;
+        if (!msg.deliveredTo) msg.deliveredTo = [];
+        if (!msg.deliveredTo.some((d) => String(d.user?._id || d.user) === String(userId))) {
+          msg.deliveredTo.push({ user: userId, at: at || new Date().toISOString() });
         }
       });
     },
@@ -261,6 +397,18 @@ const chatSlice = createSlice({
       state.activeChat = null;
     },
 
+    // A group's details changed (from the API's response).
+    chatUpserted: (state, action) => {
+      upsertChat(state, action.payload);
+    },
+
+    // I left or was removed from a group.
+    chatRemoved: (state, action) => {
+      const chatId = action.payload;
+      state.chats = state.chats.filter(c => c._id !== chatId);
+      if (state.activeChat?._id === chatId) state.activeChat = null;
+    },
+
     clearChats: state => {
       state.chats = [];
       state.messages = [];
@@ -271,6 +419,19 @@ const chatSlice = createSlice({
 
   extraReducers: builder => {
     builder
+      .addCase(createGroup.fulfilled, (state, action) => {
+        upsertChat(state, action.payload);
+      })
+      .addCase(refreshChat.fulfilled, (state, action) => {
+        upsertChat(state, action.payload);
+      })
+      .addCase(refreshChat.rejected, (state, action) => {
+        // No longer a member: drop it from the inbox.
+        if (action.payload?.status === 404) {
+          state.chats = state.chats.filter(c => c._id !== action.payload.chatId);
+        }
+      })
+
       // Fetch Chats
       .addCase(fetchChats.pending, state => {
         state.chatsLoading = true;
@@ -383,12 +544,26 @@ const chatSlice = createSlice({
           if (msg) {
             msg.deletedForEveryone = true;
             msg.deletedAt = new Date().toISOString();
+            msg.reactions = [];
+            // Shown as "deleted" from now on, as it will be after a reload.
+            delete msg.pendingUnsend;
           }
         } else if (mode === 'me') {
           state.messages = state.messages.filter(m => m._id !== messageId);
         }
       })
       .addCase(deleteMessage.rejected, (state, action) => {
+        state.error = action.payload;
+        // A failed unsend: show the message again.
+        const msg = state.messages.find(m => m._id === action.meta.arg.messageId);
+        if (msg) delete msg.pendingUnsend;
+      })
+
+      .addCase(reactToMessage.fulfilled, (state, action) => {
+        const msg = state.messages.find(m => m._id === action.payload.messageId);
+        if (msg) msg.reactions = action.payload.reactions;
+      })
+      .addCase(reactToMessage.rejected, (state, action) => {
         state.error = action.payload;
       })
 
@@ -406,7 +581,11 @@ export const {
   setActiveChat,
   addMessage,
   messageDeleted,
+  messageReactionUpdated,
+  chatUpserted,
+  chatRemoved,
   markChatRead,
+  messagesDelivered,
   setUnreadCount,
   incrementUnreadCount,
   decrementUnreadCount,

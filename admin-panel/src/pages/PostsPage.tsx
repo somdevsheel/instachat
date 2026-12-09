@@ -6,10 +6,12 @@ import {
   PageHeader, SearchBar, Pagination as PaginationUI,
   LoadingState, EmptyState, Avatar, ConfirmModal,
 } from '../components/UI';
+import { useSelection, SelectBox, BulkBar } from '../components/Bulk';
 import { formatNumber, timeAgo, truncate, formatDate } from '../utils/helpers';
 
 export default function PostsPage() {
   const [posts, setPosts] = useState<Post[]>([]);
+  const selection = useSelection(posts.map((x) => x._id));
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 20, total: 0, pages: 0 });
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -52,12 +54,24 @@ export default function PostsPage() {
         <SearchBar value={search} onChange={setSearch} placeholder="Search by caption or hashtag..." />
       </div>
 
+      <BulkBar
+        type="posts"
+        selection={selection}
+        onDone={() => fetchPosts(pagination.page)}
+        options={[
+          { action: 'delete', label: 'Delete posts', icon: <Trash2 className="w-3.5 h-3.5" />, danger: true, confirm: 'The selected posts, their media and comments will be permanently deleted.' },
+        ]}
+      />
+
       <div className="card overflow-hidden">
         {loading ? <LoadingState /> : posts.length === 0 ? <EmptyState title="No posts found" /> : (
           <div className="overflow-x-auto">
             <table className="admin-table">
               <thead>
                 <tr>
+                  <th className="w-8">
+                    <SelectBox checked={selection.allSelected} onChange={selection.toggleAll} label="Select all on this page" />
+                  </th>
                   <th>Post</th>
                   <th>Author</th>
                   <th>Likes</th>
@@ -70,6 +84,9 @@ export default function PostsPage() {
               <tbody>
                 {posts.map((post) => (
                   <tr key={post._id} className="group">
+                    <td>
+                      <SelectBox checked={selection.isSelected(post._id)} onChange={() => selection.toggle(post._id)} label="Select row" />
+                    </td>
                     <td>
                       <div className="flex items-center gap-3 cursor-pointer" onClick={() => setPreviewPost(post)}>
                         <div className="w-12 h-12 rounded-lg bg-hover overflow-hidden flex-shrink-0 relative group/thumb">

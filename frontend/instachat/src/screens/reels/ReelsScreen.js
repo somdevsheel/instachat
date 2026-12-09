@@ -1,34 +1,25 @@
+/**
+ * Full-screen reels feed (the Reels tab). Pieces: ReelsHeader.js (top bar),
+ * ReelItem.js (one reel: video, actions, caption), ReelsScreen.styles.js.
+ */
 import React, {
   useState,
   useCallback,
   useRef,
   useEffect,
-  memo,
 } from 'react';
-
 import {
   View,
-  Text,
   FlatList,
-  Dimensions,
-  StyleSheet,
   ActivityIndicator,
-  Image,
-  TouchableOpacity,
-  TouchableWithoutFeedback,
-  Animated,
   Platform,
   StatusBar,
   RefreshControl,
   Alert,
 } from 'react-native';
-
-import { Video, ResizeMode } from 'expo-av';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
 import { useDispatch, useSelector } from 'react-redux';
-import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
 import {
   fetchReels,
   fetchMoreReels,
@@ -37,370 +28,19 @@ import {
   setCurrentIndex,
   deleteReel,
 } from '@instachat/shared/src/redux/slices/reelSlice';
-
 import { toggleFollow } from '@instachat/shared/src/redux/slices/followSlice';
-
 import { ROUTES } from '../../navigation/routes.constants';
 import colors from '../../theme/colors';
 import ReelOptionsSheet from './ReelOptionsSheet';
+import ReelInfoModal from './ReelInfoModal';
 import { submitReport } from '@instachat/shared/src/api/report.api';
 import ShareSheet from '../../components/organisms/ShareSheet';
-import { avatarSource } from '../../utils/avatar';
+import { shareLink, reelLink } from '../../utils/shareLinks';
 import logger from '@instachat/shared/src/utils/logger';
-
-const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } =
-  Dimensions.get('window');
-
-/* ======================================================
-   FORMAT COUNTS
-====================================================== */
-const formatCount = (count = 0) => {
-  if (count < 1000) return String(count);
-
-  if (count >= 1_000_000) {
-    return (count / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
-  }
-
-  return (count / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
-};
-
-/* ======================================================
-   HEADER COMPONENT
-====================================================== */
-const ReelsHeader = memo(() => {
-  const insets = useSafeAreaInsets();
-  const navigation = useNavigation();
-
-  const handleCreateReel = () => {
-    navigation.navigate(ROUTES.UPLOAD_REEL);
-  };
-
-  return (
-    <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-      <View style={styles.headerContent}>
-        <TouchableOpacity
-          style={styles.backButton}
-          onPress={() => navigation.goBack()}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="chevron-back" size={26} color="#fff" />
-        </TouchableOpacity>
-
-        <Text style={styles.headerTitle}>Reels</Text>
-
-        <TouchableOpacity
-          style={styles.cameraButton}
-          onPress={handleCreateReel}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="camera-outline" size={24} color="#fff" />
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-});
-
-/* ======================================================
-   SINGLE REEL
-====================================================== */
-const ReelItem = memo((props) => {
-  const {
-    item,
-    isActive,
-    isScreenFocused,
-    currentUserId,
-    bottomInset,
-    onLike,
-    onUserPress,
-    onCommentPress,
-    onSharePress,
-    onOptionsPress,
-    onFollowPress,
-  } = props;
-
-  const videoRef = useRef(null);
-  const lastTap = useRef(0);
-  const timeoutRef = useRef(null);
-
-  const heartScale = useRef(new Animated.Value(0)).current;
-
-  const [paused, setPaused] = useState(false);
-  const [buffering, setBuffering] = useState(true);
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  const isOwnReel =
-    currentUserId && item?.user?._id === currentUserId;
-
-  const shouldPlay =
-    isActive && isScreenFocused && !paused && loaded;
-
-  /* =========================
-     PLAY CONTROL
-  ========================= */
-  useEffect(() => {
-    const control = async () => {
-      try {
-        if (!videoRef.current) return;
-
-        if (shouldPlay) {
-          await videoRef.current.playAsync();
-        } else {
-          await videoRef.current.pauseAsync();
-        }
-      } catch {}
-    };
-
-    control();
-  }, [shouldPlay]);
-
-  /* =========================
-     CLEANUP
-  ========================= */
-  useEffect(() => {
-    return () => {
-      clearTimeout(timeoutRef.current);
-
-      if (videoRef.current) {
-        videoRef.current.pauseAsync().catch(() => {});
-        videoRef.current.unloadAsync().catch(() => {});
-      }
-    };
-  }, []);
-
-  /* =========================
-     RESET ON ITEM CHANGE
-  ========================= */
-  useEffect(() => {
-    setPaused(false);
-    setLoaded(false);
-    setBuffering(true);
-    setFailed(false);
-  }, [item?._id]);
-
-  /* =========================
-     TAP HANDLER
-  ========================= */
-  const handleTap = useCallback(() => {
-    const now = Date.now();
-    const delay = 300;
-
-    if (now - lastTap.current < delay) {
-      handleDoubleTap();
-      lastTap.current = 0;
-    } else {
-      lastTap.current = now;
-
-      timeoutRef.current = setTimeout(() => {
-        if (lastTap.current !== 0) {
-          setPaused((p) => !p);
-        }
-      }, delay);
-    }
-  }, []);
-
-  /* =========================
-     DOUBLE TAP
-  ========================= */
-  const handleDoubleTap = () => {
-    Animated.sequence([
-      Animated.spring(heartScale, {
-        toValue: 1,
-        useNativeDriver: true,
-      }),
-      Animated.timing(heartScale, {
-        toValue: 0,
-        duration: 400,
-        delay: 200,
-        useNativeDriver: true,
-      }),
-    ]).start();
-
-    if (!item?.isLiked) {
-      onLike(item._id);
-    }
-  };
-
-  /* =========================
-     PLAYBACK STATUS
-  ========================= */
-  const onPlaybackStatusUpdate = useCallback((status) => {
-    if (status.isLoaded) {
-      setBuffering(status.isBuffering);
-    }
-
-    if (status.error) {
-      logger.error('Video error:', status.error);
-    }
-  }, []);
-
-  return (
-    <View style={styles.reelContainer}>
-      <TouchableWithoutFeedback onPress={handleTap}>
-        <View style={styles.videoWrapper}>
-          <Video
-            ref={videoRef}
-            source={{ uri: item.videoUrl }}
-            style={styles.video}
-            resizeMode={ResizeMode.COVER}
-            isLooping
-            shouldPlay={false}
-            onPlaybackStatusUpdate={onPlaybackStatusUpdate}
-            onLoad={() => setLoaded(true)}
-            onError={(e) => {
-              logger.debug(e);
-              setFailed(true);
-              setBuffering(false);
-            }}
-          />
-
-          {failed && (
-            <View style={styles.errorContainer}>
-              <Ionicons name="alert-circle-outline" size={40} color="rgba(255,255,255,0.6)" />
-              <Text style={styles.errorText}>Couldn't load this video</Text>
-            </View>
-          )}
-
-          {buffering && isActive && !failed && (
-            <View style={styles.bufferingContainer}>
-              <ActivityIndicator size="large" color="#fff" />
-            </View>
-          )}
-
-          {paused && !failed && (
-            <View style={styles.pausedContainer}>
-              <Ionicons
-                name="play"
-                size={60}
-                color="rgba(255,255,255,0.8)"
-              />
-            </View>
-          )}
-
-          <Animated.View
-            style={[
-              styles.doubleTapHeart,
-              {
-                transform: [{ scale: heartScale }],
-                opacity: heartScale,
-              },
-            ]}
-          >
-            <Ionicons name="heart" size={100} color={colors.accentPink} />
-          </Animated.View>
-        </View>
-      </TouchableWithoutFeedback>
-
-      {/* ACTIONS - Right Side */}
-      <View
-        style={[
-          styles.actionsContainer,
-          { bottom: 80 + bottomInset },
-        ]}
-      >
-        <TouchableOpacity
-          style={styles.actionButton}
-          onPress={() => onLike(item._id)}
-        >
-          <Ionicons
-            name={item.isLiked ? 'heart' : 'heart-outline'}
-            size={32}
-            color={item.isLiked ? colors.accentPink : '#fff'}
-          />
-          <Text style={styles.actionText}>
-            {formatCount(item.likesCount)}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.actionButton}
-          onPress={() => onCommentPress(item._id)}
-        >
-          <Ionicons
-            name="chatbubble-outline"
-            size={30}
-            color="#fff"
-          />
-          <Text style={styles.actionText}>
-            {formatCount(item.commentsCount)}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.actionButton}
-          onPress={() => onSharePress(item)}
-        >
-          <Ionicons
-            name="paper-plane-outline"
-            size={30}
-            color="#fff"
-          />
-          <Text style={styles.actionText}>
-            {formatCount(item.shareCount || 0)}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.actionButton}
-          onPress={() => onOptionsPress(item)}
-        >
-          <Ionicons
-            name="ellipsis-vertical"
-            size={24}
-            color="#fff"
-          />
-        </TouchableOpacity>
-      </View>
-
-      {/* BOTTOM INFO */}
-      <View
-        style={[
-          styles.bottomOverlay,
-          { bottom: 60 + bottomInset },
-        ]}
-      >
-        <TouchableOpacity
-          style={styles.userRow}
-          onPress={() => onUserPress(item.user)}
-        >
-          <Image
-            source={avatarSource(item.user?.profilePicture)}
-            style={styles.avatar}
-          />
-
-          <Text style={styles.username}>
-            {item.user?.username || 'user'}
-          </Text>
-
-          {!isOwnReel && !item.user?.isFollowing && (
-            <TouchableOpacity
-              style={styles.followButton}
-              onPress={() => onFollowPress(item.user)}
-            >
-              <Text style={styles.followText}>Follow</Text>
-            </TouchableOpacity>
-          )}
-        </TouchableOpacity>
-
-        {!!item.caption && (
-          <Text style={styles.caption} numberOfLines={2}>
-            {item.caption}
-          </Text>
-        )}
-
-        {/* Audio info - Instagram style */}
-        {item.audioName && (
-          <View style={styles.audioRow}>
-            <Ionicons name="musical-notes" size={14} color="#fff" />
-            <Text style={styles.audioText} numberOfLines={1}>
-              {item.audioName || 'Original audio'}
-            </Text>
-          </View>
-        )}
-      </View>
-    </View>
-  );
-});
+import ReelsHeader from './ReelsHeader';
+import ReelItem from './ReelItem';
+import { styles, SCREEN_HEIGHT } from './ReelsScreen.styles';
+import { tapLight } from '../../utils/haptics';
 
 /* ======================================================
    MAIN SCREEN
@@ -553,12 +193,11 @@ const ReelsScreen = () => {
     }
   }, [selectedReel, dispatch]);
 
+  const [info, setInfo] = useState(null); // reel insights / about this account
+
   const handleCopyLink = useCallback(() => {
     if (!selectedReel?._id) return;
-
-    // Copy link logic - you'll need to implement based on your app's URL scheme
-    const link = `yourapp://reel/${selectedReel._id}`;
-    Alert.alert('Link copied', 'Reel link copied to clipboard');
+    shareLink(reelLink(selectedReel._id)).catch(() => {});
   }, [selectedReel]);
 
   const handleShareReel = useCallback(() => {
@@ -568,8 +207,12 @@ const ReelsScreen = () => {
 
   /* HANDLERS */
   const handleLike = useCallback(
-    (id) => dispatch(toggleReelLike(id)),
-    [dispatch]
+    (id) => {
+      const reel = reels.find((r) => r._id === id);
+      if (reel && !reel.isLiked) tapLight();
+      dispatch(toggleReelLike(id));
+    },
+    [dispatch, reels]
   );
 
   const handleUser = useCallback(
@@ -582,10 +225,11 @@ const ReelsScreen = () => {
   );
 
   const handleComment = useCallback(
-    (id) =>
+    (id, ownerId) =>
       navigation.navigate(ROUTES.COMMENTS, {
         reelId: id,
         type: 'reel',
+        ownerId,
       }),
     [navigation]
   );
@@ -701,6 +345,16 @@ const ReelsScreen = () => {
         onUnfollow={handleUnfollowUser}
         onCopyLink={handleCopyLink}
         onShare={handleShareReel}
+        onInsights={() => setInfo({ mode: 'insights', reelId: selectedReel?._id })}
+        onAbout={() => setInfo({ mode: 'about', username: selectedReel?.user?.username })}
+      />
+
+      <ReelInfoModal
+        visible={!!info}
+        mode={info?.mode}
+        reelId={info?.reelId}
+        username={info?.username}
+        onClose={() => setInfo(null)}
       />
 
       {/* SHARE SHEET */}
@@ -719,218 +373,3 @@ const ReelsScreen = () => {
 };
 
 export default ReelsScreen;
-
-/* ======================================================
-   STYLES
-====================================================== */
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-  },
-
-  center: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.bg,
-  },
-
-  /* HEADER */
-  header: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 100,
-    backgroundColor: 'transparent',
-  },
-
-  headerContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingBottom: 12,
-  },
-
-  backButton: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-  },
-
-  headerTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '700',
-    textShadowColor: 'rgba(0, 0, 0, 0.5)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-
-  cameraButton: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'flex-end',
-  },
-
-  /* REEL */
-  reelContainer: {
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT,
-    backgroundColor: colors.bg,
-  },
-
-  videoWrapper: {
-    flex: 1,
-  },
-
-  video: {
-    width: '100%',
-    height: '100%',
-  },
-
-  bufferingContainer: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  pausedContainer: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  errorContainer: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: colors.surface,
-  },
-
-  errorText: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-
-  doubleTapHeart: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    marginLeft: -50,
-    marginTop: -50,
-  },
-
-  /* ACTIONS */
-  actionsContainer: {
-    position: 'absolute',
-    right: 12,
-    alignItems: 'center',
-    gap: 8,
-  },
-
-  actionButton: {
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-
-  actionText: {
-    color: '#fff',
-    fontSize: 13,
-    marginTop: 4,
-    fontWeight: '600',
-    textShadowColor: 'rgba(0, 0, 0, 0.5)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-
-  avatarButton: {
-    marginTop: 8,
-  },
-
-  actionAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 2,
-    borderColor: '#fff',
-  },
-
-  /* BOTTOM INFO */
-  bottomOverlay: {
-    position: 'absolute',
-    left: 16,
-    right: 80,
-  },
-
-  userRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-
-  avatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#fff',
-    marginRight: 10,
-  },
-
-  username: {
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 14,
-    textShadowColor: 'rgba(0, 0, 0, 0.5)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-
-  followButton: {
-    marginLeft: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    backgroundColor: colors.accent,
-    borderRadius: 8,
-  },
-
-  followText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-
-  caption: {
-    color: '#fff',
-    fontSize: 14,
-    marginBottom: 8,
-    lineHeight: 18,
-    textShadowColor: 'rgba(0, 0, 0, 0.5)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-
-  audioRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 8,
-    gap: 6,
-  },
-
-  audioText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '500',
-    flex: 1,
-    textShadowColor: 'rgba(0, 0, 0, 0.5)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-});

@@ -132,11 +132,19 @@ test('private content cannot be reposted, even by followers', async () => {
 
 test('old reposts of now-private content are redacted for non-followers', async () => {
   await Post.create({ user: u.pub._id, repostOf: privPost._id, repostOfModel: 'Post' });
-  const r = await api('GET', '/api/v1/feed?filter=for_you', { token: t.stranger });
-  const repost = r.json.data.find((p) => p.user?.username === 'pub' && (p.repostUnavailable || p.repostOf));
-  assert.ok(repost, 'repost should still appear');
-  assert.equal(repost.repostOf, null);
-  assert.equal(repost.repostUnavailable, true);
+  // The ranked "For You" only shows reposts from people you follow.
+  await api('POST', `/api/v1/users/follow/${u.pub.id}`, { token: t.stranger });
+  try {
+    for (const filter of ['for_you', 'following']) {
+      const r = await api('GET', `/api/v1/feed?filter=${filter}`, { token: t.stranger });
+      const repost = r.json.data.find((p) => p.user?.username === 'pub' && (p.repostUnavailable || p.repostOf));
+      assert.ok(repost, `${filter}: repost should still appear`);
+      assert.equal(repost.repostOf, null);
+      assert.equal(repost.repostUnavailable, true);
+    }
+  } finally {
+    await api('POST', `/api/v1/users/follow/${u.pub.id}`, { token: t.stranger }); // unfollow
+  }
 });
 
 test('follow request: request, cancel, request again, accept', async () => {
@@ -274,5 +282,6 @@ test('cannot react to a story you are not allowed to see', async () => {
     media: { type: 'image', key: `users/${u.priv.id}/s.jpg`, url: 'x' },
   });
   const r = await api('POST', `/api/v1/stories/${story.id}/react`, { token: t.stranger, body: { reaction: '🔥' } });
-  assert.equal(r.status, 403);
+  // 404, not 403: a story you can't see doesn't reveal that it exists.
+  assert.equal(r.status, 404);
 });

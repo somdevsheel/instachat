@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { commentsApi, userApi } from '@instachat/shared';
 import Avatar from './Avatar.jsx';
+import CommentActions from './CommentActions.jsx';
 import { timeAgo } from '../utils/timeAgo.js';
 
 const MENTION_REGEX = /@[a-zA-Z0-9_.]+/g;
@@ -55,7 +56,7 @@ function CommentLikeButton({ comment }) {
   );
 }
 
-function CommentRow({ comment, onReply, isReply }) {
+function CommentRow({ comment, onReply, isReply, ownerId, onDeleted }) {
   const [repliesOpen, setRepliesOpen] = useState(false);
   const [replies, setReplies] = useState(null);
   const [loadingReplies, setLoadingReplies] = useState(false);
@@ -114,6 +115,11 @@ function CommentRow({ comment, onReply, isReply }) {
           <button type="button" className="comment-reply-btn" onClick={() => onReply(comment)}>
             Reply
           </button>
+          <CommentActions
+            comment={comment}
+            ownerId={ownerId}
+            onDeleted={(n) => onDeleted(comment, n)}
+          />
         </div>
 
         {!isReply && comment.repliesCount > 0 && (
@@ -128,7 +134,19 @@ function CommentRow({ comment, onReply, isReply }) {
             {loadingReplies && <div className="post-time">Loading…</div>}
             {!loadingReplies &&
               replies?.map((r) => (
-                <CommentRow key={r._id} comment={r} isReply onReply={onReply} />
+                <CommentRow
+                  key={r._id}
+                  comment={r}
+                  isReply
+                  onReply={onReply}
+                  ownerId={ownerId}
+                  onDeleted={(reply, n) => {
+                    setReplies((prev) => prev.filter((x) => x._id !== reply._id));
+                    // The parent's repliesCount drops next; don't refetch for it.
+                    prevRepliesCountRef.current = Math.max(0, (comment.repliesCount || 0) - 1);
+                    onDeleted(reply, n);
+                  }}
+                />
               ))}
           </div>
         )}
@@ -137,7 +155,14 @@ function CommentRow({ comment, onReply, isReply }) {
   );
 }
 
-export default function CommentsSection({ postId, commentsCount, onCountChange, open, onToggle }) {
+export default function CommentsSection({
+  postId,
+  ownerId,
+  commentsCount,
+  onCountChange,
+  open,
+  onToggle,
+}) {
   const [comments, setComments] = useState(null);
   const [loading, setLoading] = useState(false);
   const [text, setText] = useState('');
@@ -235,6 +260,22 @@ export default function CommentsSection({ postId, commentsCount, onCountChange, 
     inputRef.current?.focus();
   };
 
+  const handleDeleted = (comment, deletedCount) => {
+    if (comment.replyTo) {
+      setComments((prev) =>
+        prev.map((c) =>
+          c._id === comment.replyTo
+            ? { ...c, repliesCount: Math.max(0, (c.repliesCount || 0) - 1) }
+            : c
+        )
+      );
+    } else {
+      setComments((prev) => prev.filter((c) => c._id !== comment._id));
+    }
+    if (replyingTo?._id === comment._id) cancelReply();
+    onCountChange?.(Math.max(0, (commentsCount || 0) - deletedCount));
+  };
+
   const cancelReply = () => {
     setReplyingTo(null);
     setText('');
@@ -285,7 +326,13 @@ export default function CommentsSection({ postId, commentsCount, onCountChange, 
         <div className="comments-body">
           {loading && <div className="centered-message">Loading…</div>}
           {!loading && comments?.map((c) => (
-            <CommentRow key={c._id} comment={c} onReply={handleReply} />
+            <CommentRow
+              key={c._id}
+              comment={c}
+              onReply={handleReply}
+              ownerId={ownerId}
+              onDeleted={handleDeleted}
+            />
           ))}
           {!loading && comments?.length === 0 && (
             <div className="centered-message">No comments yet.</div>

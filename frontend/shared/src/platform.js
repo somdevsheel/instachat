@@ -18,3 +18,6 @@ export const DEFAULT_SOCKET_URL = 'http://localhost:5000';
 
 // The web app shows notification toasts from the notifications slice.
 export const showNotificationToast = () => {};
+
+// Analytics platform tag (services/analytics.js).
+export const ANALYTICS_PLATFORM = 'web';

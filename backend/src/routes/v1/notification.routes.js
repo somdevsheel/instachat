@@ -9,6 +9,13 @@ router.get('/', protect, notificationController.getNotifications);
 // GET /api/v1/notifications/unread-count
 router.get('/unread-count', protect, notificationController.getUnreadCount);
 
+// GET/PATCH /api/v1/notifications/settings
+router.get('/settings', protect, notificationController.getSettings);
+router.patch('/settings', protect, notificationController.updateSettings);
+
+// PUT /api/v1/notifications/read  { ids }  (a grouped item)
+router.put('/read', protect, notificationController.markManyAsRead);
+
 // PUT /api/v1/notifications/:notificationId/read
 router.put('/:notificationId/read', protect, notificationController.markAsRead);
 

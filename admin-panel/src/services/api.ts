@@ -139,6 +139,27 @@ export const reportsApi = {
   getById: (reportId: string) => api.get(`/admin/reports/${reportId}`),
   takeAction: (reportId: string, action: string, adminNotes: string) =>
     api.put(`/admin/reports/${reportId}/action`, { action, adminNotes }),
+  // assignee: 'me', an admin's user id, or null to unassign.
+  assign: (reportId: string, assignee: string | null) =>
+    api.put(`/admin/reports/${reportId}/assign`, { assignee }),
+  getAdmins: () => api.get('/admin/admins'),
+};
+
+// ============ BULK ============
+export interface BulkResult {
+  succeeded: number;
+  failed: number;
+  results: Array<{ id: string; ok: boolean; status: number; message?: string }>;
+}
+
+export const bulkApi = {
+  run: (type: string, action: string, ids: string[], extra: Record<string, unknown> = {}) =>
+    api.post('/admin/bulk', { type, action, ids, ...extra }),
+};
+
+// ============ PRODUCT ANALYTICS ============
+export const analyticsApi = {
+  getOverview: (days: number) => api.get('/admin/analytics', { params: { days } }),
 };
 
 // ============ AUDIT LOG (superadmin) ============

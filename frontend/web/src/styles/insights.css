@@ -1,0 +1,26 @@
+/* ============================
+   CREATOR INSIGHTS (/insights)
+============================ */
+.insights-page { max-width: 760px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+.insights-summary, .insights-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.insights-stat, .insights-metric {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+  text-align: left; color: inherit; font: inherit;
+}
+.insights-metric { cursor: pointer; }
+.insights-metric.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.insights-stat-value { font-size: 1.4rem; font-weight: 700; }
+.insights-stat-label { font-size: 0.85rem; color: var(--text-secondary); }
+.insights-change { font-size: 0.8rem; font-weight: 600; opacity: 0.85; }
+.insights-chart { margin: 0; }
+.insights-bars { display: flex; align-items: flex-end; gap: 2px; height: 160px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.insights-bar { flex: 1; min-width: 2px; background: var(--accent); border-radius: 3px 3px 0 0; }
+.insights-axis { display: flex; justify-content: space-between; font-size: 0.75rem; opacity: 0.7; padding-top: 4px; }
+.insights-heading { font-size: 1rem; margin: 8px 0; }
+.insights-top { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.insights-top-item { display: grid; grid-template-columns: 56px 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; color: inherit; text-decoration: none; }
+.insights-top-item img, .insights-top-kind { grid-row: span 2; width: 56px; height: 56px; border-radius: var(--radius-sm); object-fit: cover; display: flex; align-items: center; justify-content: center; background: var(--surface-raised); font-size: 0.8rem; }
+.insights-top-caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.insights-top-stats { font-size: 0.8rem; opacity: 0.75; }
+.insights-empty, .insights-note { font-size: 0.85rem; opacity: 0.75; }

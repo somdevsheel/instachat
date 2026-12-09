@@ -1,3 +1,4 @@
+const analytics = require('../services/analytics.service');
 const catchAsync = require('../utils/catchAsync');
 const Chat = require('../models/chat.model');
 const Message = require('../models/message.model');
@@ -5,6 +6,8 @@ const User = require('../models/user.model');
 const Post = require('../models/Post');
 const Reel = require('../models/Reel');
 const Note = require('../models/Note');
+const Story = require('../models/Story');
+const Listing = require('../models/Listing');
 const { getIO } = require('../services/socket.service');
 const { getUserStatus } = require('../utils/userStatus.util');
 const pushService = require('../services/push.service');
@@ -19,6 +22,9 @@ const mongoose = require('mongoose');
 const { verifyUploadedMedia } = require('../utils/verifyUpload');
 const logger = require('../utils/logger');
 const { encodeCursor, decodeCursor, olderThan, parseLimit } = require('../utils/cursor');
+const groups = require('../services/groupChat.service');
+const delivery = require('../services/delivery.service');
+const notificationPrefs = require('../services/notificationPrefs');
 
 /**
  * "Read receipts" privacy setting, as the app describes it:
@@ -50,6 +56,20 @@ const redactReadBy = (message, viewer, receiptsOff, isGroup) => {
     }),
   };
 };
+
+// The listing card on a "Message seller" message.
+const LISTING_POPULATE = { path: 'listing', select: 'title price image isSold' };
+
+// The quoted message shown above a reply. An unsent original keeps only
+// deletedForEveryone (its text was cleared), so clients show "unavailable".
+const REPLY_POPULATE = {
+  path: 'replyTo',
+  select: 'text type sender deletedForEveryone',
+  populate: { path: 'sender', select: 'username' },
+};
+
+// Allowed message reactions (one per person per message).
+const REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 
 const isChatParticipant = async (chatId, userId) => {
   if (!mongoose.isValidObjectId(chatId)) return false;
@@ -103,7 +123,7 @@ exports.getOrCreateChat = catchAsync(async (req, res) => {
         },
         {
           path: 'sharedReel',
-          select: 'videoUrl thumbnailUrl caption likesCount viewsCount user',
+          select: 'videoUrl hlsUrl thumbnailUrl caption likesCount viewsCount user',
           populate: { path: 'user', select: 'username profilePicture' },
         },
       ],
@@ -113,7 +133,6 @@ exports.getOrCreateChat = catchAsync(async (req, res) => {
     chat = await Chat.create({
       isGroup: false,
       participants: [currentUserId, userId],
-      encryptionMode: 'plain',
     });
 
     chat = await Chat.findById(chat._id)
@@ -134,7 +153,7 @@ exports.getOrCreateChat = catchAsync(async (req, res) => {
           },
           {
             path: 'sharedReel',
-            select: 'videoUrl thumbnailUrl caption likesCount viewsCount user',
+            select: 'videoUrl hlsUrl thumbnailUrl caption likesCount viewsCount user',
             populate: { path: 'user', select: 'username profilePicture' },
           },
         ],
@@ -163,16 +182,14 @@ exports.getOrCreateChat = catchAsync(async (req, res) => {
  * ======================================================
  */
 exports.sendMessage = catchAsync(async (req, res) => {
-  const { chatId, receiverId, text, storyId, sharedPostId, sharedReelId, attachment } = req.body;
+  const { chatId, receiverId, text, storyId, sharedPostId, sharedReelId, attachment, replyTo, listingId } =
+    req.body;
   const senderId = req.user.id;
 
   const trimmedText = typeof text === 'string' ? text.trim() : '';
 
-  if (!chatId || !receiverId) {
-    return res.status(400).json({
-      success: false,
-      message: 'chatId and receiverId are required',
-    });
+  if (!chatId || !mongoose.isValidObjectId(chatId)) {
+    return res.status(400).json({ success: false, message: 'chatId is required' });
   }
 
   if (!trimmedText && !attachment && !sharedPostId && !sharedReelId) {
@@ -229,32 +246,70 @@ exports.sendMessage = catchAsync(async (req, res) => {
     return res.status(403).json({ success: false, message: 'Not a participant of this chat' });
   }
 
-  const receiver = chat.participants.find(
-    (u) => u._id.toString() === receiverId
-  );
-
-  if (!receiver) {
-    return res.status(400).json({
-      success: false,
-      message: 'Receiver not in this chat',
-    });
+  // 1-to-1: one receiver (must be the other person). Groups: everyone
+  // else in the group, and receiverId is ignored.
+  const isGroup = !!chat.isGroup;
+  let recipientIds;
+  if (isGroup) {
+    if (storyId) {
+      return res.status(400).json({ success: false, message: "Story replies can't go to a group" });
+    }
+    recipientIds = chat.participants.map((u) => u._id.toString()).filter((id) => id !== senderId);
+  } else {
+    const receiver = chat.participants.find((u) => u._id.toString() === String(receiverId));
+    if (!receiverId || !receiver || String(receiverId) === senderId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Receiver not in this chat',
+      });
+    }
+    await access.assertNotBlocked(senderId, receiverId);
+    recipientIds = [String(receiverId)];
   }
 
-  await access.assertNotBlocked(senderId, receiverId);
-
-  // Shared posts/reels are embedded in the message, so both sides must
-  // be allowed to see them (no leaking private posts via DM).
+  // Shared posts/reels are embedded in the message, so everyone who gets
+  // it must be allowed to see them (no leaking private posts via DM).
   if (sharedPostId || sharedReelId) {
     const Model = sharedPostId ? Post : Reel;
     const contentId = sharedPostId || sharedReelId;
     await access.loadViewable(Model, contentId, senderId);
     try {
-      await access.loadViewable(Model, contentId, receiverId);
+      for (const id of recipientIds) await access.loadViewable(Model, contentId, id);
     } catch (err) {
       return res.status(403).json({
         success: false,
-        message: "The recipient can't see this content",
+        message: isGroup
+          ? "Someone in this group can't see this content"
+          : "The recipient can't see this content",
       });
+    }
+  }
+
+  // A story reply must be about the receiver's story.
+  if (storyId) {
+    const ok =
+      mongoose.isValidObjectId(storyId) &&
+      (await Story.exists({ _id: storyId, user: recipientIds[0] }));
+    if (!ok) return res.status(400).json({ success: false, message: 'Story not found' });
+  }
+
+  // "Message seller": the listing must be the seller's, sent between buyer
+  // and seller (either way, so the seller can answer about it too).
+  if (listingId !== undefined && listingId !== null) {
+    const ok =
+      !isGroup &&
+      mongoose.isValidObjectId(listingId) &&
+      (await Listing.exists({ _id: listingId, seller: { $in: [senderId, recipientIds[0]] } }));
+    if (!ok) return res.status(400).json({ success: false, message: 'Listing not found' });
+  }
+
+  // A reply must point at a message in this chat that is still there.
+  if (replyTo !== undefined && replyTo !== null) {
+    const ok =
+      mongoose.isValidObjectId(replyTo) &&
+      (await Message.exists({ _id: replyTo, chat: chatId, deletedForEveryone: { $ne: true } }));
+    if (!ok) {
+      return res.status(400).json({ success: false, message: "Can't reply to that message" });
     }
   }
 
@@ -278,22 +333,32 @@ exports.sendMessage = catchAsync(async (req, res) => {
     type = attachmentDoc.type;
   }
 
+  const deliveredNow = await delivery.onlineIds(recipientIds);
+  const sentAt = new Date();
+
+  analytics.track('message_sent', senderId, { props: { type: type || 'text', group: Boolean(isGroup) } });
+
   let message = await Message.create({
     chat: chatId,
     sender: senderId,
-    receiver: receiverId,
+    receiver: isGroup ? null : recipientIds[0],
+    recipients: isGroup ? recipientIds : undefined,
     text: trimmedText,
     story: storyId || null,
     sharedPost: sharedPostId || null,
     sharedReel: sharedReelId || null,
     attachment: attachmentDoc || undefined,
-    encryptionMode: 'plain',
     type,
+    replyTo: replyTo || null,
+    listing: listingId || null,
     readBy: [{ user: senderId }],
+    deliveredTo: [...deliveredNow].map((user) => ({ user, at: sentAt })),
   });
 
   message = await message.populate([
     { path: 'sender receiver', select: 'username profilePicture' },
+    REPLY_POPULATE,
+    LISTING_POPULATE,
     {
       path: 'story',
       select: 'media user createdAt',
@@ -306,7 +371,7 @@ exports.sendMessage = catchAsync(async (req, res) => {
     },
     {
       path: 'sharedReel',
-      select: 'videoUrl thumbnailUrl caption likesCount viewsCount user',
+      select: 'videoUrl hlsUrl thumbnailUrl caption likesCount viewsCount user',
       populate: { path: 'user', select: 'username profilePicture' },
     },
   ]);
@@ -316,8 +381,8 @@ exports.sendMessage = catchAsync(async (req, res) => {
 
   const io = getIO();
 
-  // Emit message to receiver
-  io.to(receiverId.toString()).emit('message_received', {
+  // Emit the message to the receiver (or every other group member).
+  const payload = {
     _id: message._id,
     chat: chatId,
     sender: message.sender,
@@ -328,18 +393,17 @@ exports.sendMessage = catchAsync(async (req, res) => {
     sharedReel: message.sharedReel,
     attachment: message.attachment,
     type: message.type,
+    replyTo: message.replyTo,
+    listing: message.listing,
+    reactions: [],
+    readBy: message.readBy,
+    deliveredTo: message.deliveredTo,
     createdAt: message.createdAt,
-  });
+  };
+  recipientIds.forEach((id) => io.to(id).emit('message_received', payload));
 
-  // ✅ EMIT UNREAD COUNT UPDATE TO RECEIVER
-  const unreadCount = await Message.countDocuments({
-    receiver: receiverId,
-    'readBy.user': { $ne: receiverId },
-  });
-
-  io.to(receiverId.toString()).emit('unread_count_updated', {
-    count: unreadCount,
-  });
+  // ✅ EMIT UNREAD COUNT UPDATES
+  await groups.emitUnreadCounts(recipientIds);
 
   const pushBody =
     type === 'shared_post'
@@ -352,15 +416,27 @@ exports.sendMessage = catchAsync(async (req, res) => {
       ? trimmedText || 'Sent a video'
       : trimmedText;
 
+  const groupTitle = isGroup
+    ? chat.groupName ||
+      chat.participants
+        .filter((u) => u._id.toString() !== senderId)
+        .map((u) => u.username)
+        .slice(0, 3)
+        .join(', ')
+    : null;
+
+  // Respect "Messages: push off" in notification settings.
+  const pushTo = await notificationPrefs.wantsMessagePush(recipientIds);
   pushService
-    .sendPushToUsers(receiverId, {
-      title: message.sender.username,
-      body: pushBody,
+    .sendPushToUsers(pushTo, {
+      title: isGroup ? groupTitle : message.sender.username,
+      body: isGroup ? `${message.sender.username}: ${pushBody}` : pushBody,
       data: {
         type: 'chat',
         chatId: chatId.toString(),
         senderId: senderId.toString(),
         senderUsername: message.sender.username,
+        isGroup: isGroup ? 'true' : 'false',
       },
     })
     .catch((err) => logger.error('Push notification error:', err.message));
@@ -384,11 +460,14 @@ exports.markMessagesRead = catchAsync(async (req, res) => {
     return res.status(404).json({ success: false, message: 'Chat not found' });
   }
 
+  const chatInfo = await Chat.findById(chatId).select('isGroup historyFrom').lean();
+  const since = groups.historyStart(chatInfo, readerId);
   const messages = await Message.find({
     chat: chatId,
     sender: { $ne: readerId },
     'readBy.user': { $ne: readerId },
-  });
+    ...(since ? { createdAt: { $gte: since } } : {}),
+  }).select('_id sender');
 
   if (!messages.length) {
     return res.status(200).json({ success: true });
@@ -402,7 +481,6 @@ exports.markMessagesRead = catchAsync(async (req, res) => {
   const io = getIO();
   // Read receipts (1:1 chats): sent only if neither the reader nor the
   // sender has turned them off. Group chats always send them.
-  const chatInfo = await Chat.findById(chatId).select('isGroup').lean();
   const senderIds = [...new Set(messages.map((m) => m.sender.toString()))];
   const sendersOff = chatInfo?.isGroup ? new Set() : await getReceiptsOffIds(senderIds);
   const readerOff = !chatInfo?.isGroup && req.user.showReadReceipts === false;
@@ -415,14 +493,7 @@ exports.markMessagesRead = catchAsync(async (req, res) => {
   }
 
   // ✅ EMIT UPDATED UNREAD COUNT TO READER
-  const unreadCount = await Message.countDocuments({
-    receiver: readerId,
-    'readBy.user': { $ne: readerId },
-  });
-
-  io.to(readerId.toString()).emit('unread_count_updated', {
-    count: unreadCount,
-  });
+  await groups.emitUnreadCounts([readerId]);
 
   res.status(200).json({ success: true });
 });
@@ -435,10 +506,7 @@ exports.markMessagesRead = catchAsync(async (req, res) => {
 exports.getUnreadCount = catchAsync(async (req, res) => {
   const userId = req.user.id;
 
-  const count = await Message.countDocuments({
-    receiver: userId,
-    'readBy.user': { $ne: userId },
-  });
+  const count = await groups.countUnread(userId);
 
   res.status(200).json({
     success: true,
@@ -456,9 +524,9 @@ exports.markAllMessagesAsRead = catchAsync(async (req, res) => {
 
   // Find all unread messages for this user
   const unreadMessages = await Message.find({
-    receiver: userId,
+    $or: [{ receiver: userId }, { recipients: userId }],
     'readBy.user': { $ne: userId },
-  });
+  }).select('_id');
 
   if (!unreadMessages.length) {
     return res.status(200).json({
@@ -507,7 +575,7 @@ exports.deleteMessage = catchAsync(async (req, res) => {
   }
 
   if (mode === 'everyone') {
-    if (message.sender.toString() !== userId) {
+    if (message.sender.toString() !== userId || message.type === 'system') {
       return res.status(403).json({ success: false, message: 'Not allowed' });
     }
 
@@ -521,15 +589,22 @@ exports.deleteMessage = catchAsync(async (req, res) => {
     message.sharedPost = null;
     message.sharedReel = null;
     message.story = null;
+    message.reactions = [];
     await message.save();
     await deleteS3Keys(attachmentKeys);
 
     const io = getIO();
-    io.to(message.receiver.toString()).emit('message_deleted', {
-      messageId,
-      chatId: message.chat,
-      mode: 'everyone',
-    });
+    const chat = await Chat.findById(message.chat).select('participants').lean();
+    (chat?.participants || [])
+      .map(String)
+      .filter((id) => id !== userId)
+      .forEach((id) =>
+        io.to(id).emit('message_deleted', {
+          messageId,
+          chatId: message.chat,
+          mode: 'everyone',
+        })
+      );
 
     return res.status(200).json({ success: true });
   }
@@ -537,7 +612,8 @@ exports.deleteMessage = catchAsync(async (req, res) => {
   if (mode === 'me') {
     const isParty =
       message.sender.toString() === userId ||
-      message.receiver?.toString() === userId;
+      message.receiver?.toString() === userId ||
+      (message.recipients || []).some((r) => r.toString() === userId);
     if (!isParty) {
       return res.status(403).json({ success: false, message: 'Not allowed' });
     }
@@ -549,6 +625,78 @@ exports.deleteMessage = catchAsync(async (req, res) => {
   }
 
   res.status(400).json({ success: false, message: 'Invalid delete mode' });
+});
+
+/**
+ * ======================================================
+ * REACT TO A MESSAGE
+ * PUT /api/v1/chats/message/:messageId/reaction  { emoji }
+ * ======================================================
+ * Sets the caller's reaction (replacing any earlier one); an empty or
+ * missing emoji removes it. Other participants get `message_reaction`.
+ */
+exports.reactToMessage = catchAsync(async (req, res) => {
+  const { messageId } = req.params;
+  const userId = req.user.id;
+  const emoji = req.body?.emoji || null;
+
+  if (emoji !== null && !REACTIONS.includes(emoji)) {
+    return res.status(400).json({ success: false, message: 'Unsupported reaction', allowed: REACTIONS });
+  }
+  if (!mongoose.isValidObjectId(messageId)) {
+    return res.status(404).json({ success: false, message: 'Message not found' });
+  }
+
+  const message = await Message.findById(messageId)
+    .select('chat type deletedForEveryone deletedFor')
+    .lean();
+  if (
+    !message ||
+    message.type === 'system' ||
+    message.deletedForEveryone ||
+    (message.deletedFor || []).some((u) => u.toString() === userId) ||
+    !(await isChatParticipant(message.chat, userId))
+  ) {
+    return res.status(404).json({ success: false, message: 'Message not found' });
+  }
+
+  // One atomic update: drop my old reaction, add the new one.
+  const uid = new mongoose.Types.ObjectId(userId);
+  const updated = await Message.findOneAndUpdate(
+    { _id: messageId },
+    [
+      {
+        $set: {
+          reactions: {
+            $concatArrays: [
+              {
+                $filter: {
+                  input: { $ifNull: ['$reactions', []] },
+                  cond: { $ne: ['$$this.user', uid] },
+                },
+              },
+              emoji ? [{ user: uid, emoji }] : [],
+            ],
+          },
+        },
+      },
+    ],
+    { new: true, projection: { reactions: 1, chat: 1 } }
+  ).lean();
+
+  const chat = await Chat.findById(message.chat).select('participants').lean();
+  const io = getIO();
+  for (const p of chat?.participants || []) {
+    if (p.toString() !== userId) {
+      io.to(p.toString()).emit('message_reaction', {
+        messageId,
+        chatId: message.chat,
+        reactions: updated.reactions,
+      });
+    }
+  }
+
+  res.status(200).json({ success: true, data: { messageId, reactions: updated.reactions } });
 });
 
 /**
@@ -569,13 +717,22 @@ exports.getChatHistory = catchAsync(async (req, res) => {
   const limit = parseLimit(req.query.limit, { def: 30, max: 100 });
   const cursor = decodeCursor(req.query.before);
 
+  const chat = await Chat.findById(chatId).select('participants isGroup historyFrom').lean();
+  // Group members added later read from when they joined.
+  const since = groups.historyStart(chat, userId);
+  const window = [];
+  if (cursor) window.push(olderThan(cursor));
+  if (since) window.push({ createdAt: { $gte: since } });
+
   const rows = await Message.find({
     chat: chatId,
     deletedForEveryone: false,
     deletedFor: { $ne: userId },
-    ...(cursor ? olderThan(cursor) : {}),
+    ...(window.length ? { $and: window } : {}),
   })
     .populate('sender receiver', 'username profilePicture')
+    .populate(REPLY_POPULATE)
+    .populate(LISTING_POPULATE)
     .populate({
       path: 'story',
       select: 'media user createdAt',
@@ -588,7 +745,7 @@ exports.getChatHistory = catchAsync(async (req, res) => {
     })
     .populate({
       path: 'sharedReel',
-      select: 'videoUrl thumbnailUrl caption likesCount viewsCount user',
+      select: 'videoUrl hlsUrl thumbnailUrl caption likesCount viewsCount user',
       populate: { path: 'user', select: 'username profilePicture' },
     })
     .sort({ createdAt: -1, _id: -1 })
@@ -599,7 +756,6 @@ exports.getChatHistory = catchAsync(async (req, res) => {
   const messages = (hasMore ? rows.slice(0, limit) : rows).reverse();
   const nextCursor = hasMore ? encodeCursor(messages[0]) : null;
 
-  const chat = await Chat.findById(chatId).select('participants isGroup').lean();
   const receiptsOff = await getReceiptsOffIds(
     (chat?.participants || []).map(String).filter((id) => id !== userId)
   );
@@ -639,7 +795,7 @@ exports.getRecentChats = catchAsync(async (req, res) => {
         },
         {
           path: 'sharedReel',
-          select: 'videoUrl thumbnailUrl caption likesCount viewsCount user',
+          select: 'videoUrl hlsUrl thumbnailUrl caption likesCount viewsCount user',
           populate: { path: 'user', select: 'username profilePicture' },
         },
       ],
@@ -668,7 +824,11 @@ exports.getRecentChats = catchAsync(async (req, res) => {
     ? await Message.aggregate([
         {
           $match: {
-            chat: { $in: chats.map((c) => c._id) },
+            // Per chat, from when I could read it (groups I joined late).
+            $or: chats.map((c) => {
+              const since = groups.historyStart(c, userId);
+              return since ? { chat: c._id, createdAt: { $gte: since } } : { chat: c._id };
+            }),
             sender: { $ne: me },
             'readBy.user': { $ne: me },
           },
@@ -694,7 +854,7 @@ exports.getRecentChats = catchAsync(async (req, res) => {
         })
       );
 
-      const chatObj = chat.toObject();
+      const { historyFrom, ...chatObj } = chat.toObject();
       return {
         ...chatObj,
         lastMessage: redactReadBy(chatObj.lastMessage, req.user, receiptsOff, chatObj.isGroup),

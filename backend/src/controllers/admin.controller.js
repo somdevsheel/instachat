@@ -18,6 +18,7 @@ const AdminAction = require('../models/adminAction.model');
 const logger = require('../utils/logger');
 const mongoose = require('mongoose');
 const { getIO } = require('../services/socket.service');
+const moderation = require('../services/moderation.service');
 
 /* =========================
    MODERATION GUARDS
@@ -269,9 +270,11 @@ exports.banUser = catchAsync(async (req, res) => {
   }
 
   disconnectUser(user._id);
+  const devicesBlocked = await moderation.blockDevicesOf(user._id, user.banReason);
 
   await audit.record(req, {
     action: 'user.ban',
+    details: { devicesBlocked },
     targetType: 'user',
     targetId: user._id,
     targetUser: user._id,
@@ -304,8 +307,11 @@ exports.unbanUser = catchAsync(async (req, res) => {
     return res.status(404).json({ success: false, message: 'User not found' });
   }
 
+  const devicesUnblocked = await moderation.unblockDevicesOf(user._id);
+
   await audit.record(req, {
     action: 'user.unban',
+    details: { devicesUnblocked },
     targetType: 'user',
     targetId: user._id,
     targetUser: user._id,
@@ -630,10 +636,19 @@ exports.getReports = catchAsync(async (req, res) => {
   const { page, limit } = getPagination(req.query, { defaultLimit: 20, maxLimit: 100 });
   const status = req.query.status; // pending, reviewing, resolved, dismissed
   const targetType = req.query.targetType; // post, reel, story, comment, user
+  const source = req.query.source; // user, auto
 
   const filter = {};
-  if (status) filter.status = status;
-  if (targetType) filter.targetType = targetType;
+  // 'open' = the review queue: pending or being reviewed.
+  if (status === 'open') filter.status = { $in: ['pending', 'reviewing'] };
+  else if (typeof status === 'string' && status) filter.status = status;
+  if (typeof targetType === 'string' && targetType) filter.targetType = targetType;
+  if (source === 'user' || source === 'auto') filter.source = source;
+  // Queue views: mine, unassigned, or one admin's.
+  const assignee = req.query.assignee;
+  if (assignee === 'me') filter.assignedTo = req.user._id;
+  else if (assignee === 'unassigned') filter.assignedTo = null;
+  else if (typeof assignee === 'string' && mongoose.isValidObjectId(assignee)) filter.assignedTo = assignee;
 
   const [reports, total] = await Promise.all([
     Report.find(filter)
@@ -643,6 +658,7 @@ exports.getReports = catchAsync(async (req, res) => {
       .populate('targetReel', 'caption videoUrl thumbnailUrl')
       .populate('targetStory', 'media')
       .populate('reviewedBy', 'username')
+      .populate('assignedTo', 'username profilePicture')
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -680,6 +696,7 @@ exports.getReportDetail = catchAsync(async (req, res) => {
       populate: { path: 'user', select: 'username profilePicture' },
     })
     .populate('reviewedBy', 'username')
+    .populate('assignedTo', 'username profilePicture')
     .lean();
 
   if (!report) {
@@ -694,6 +711,64 @@ exports.getReportDetail = catchAsync(async (req, res) => {
   });
 });
 
+/**
+ * PUT /api/v1/admin/reports/:reportId/assign
+ * Body: { assignee: 'me' | <admin user id> | null }. Assigning an open
+ * report marks it 'reviewing'; unassigning puts it back to 'pending'.
+ */
+exports.assignReport = catchAsync(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.reportId)) {
+    return res.status(404).json({ success: false, message: 'Report not found' });
+  }
+  const report = await Report.findById(req.params.reportId);
+  if (!report) {
+    return res.status(404).json({ success: false, message: 'Report not found' });
+  }
+  if (!['pending', 'reviewing'].includes(report.status)) {
+    return res.status(400).json({ success: false, message: 'This report is already closed' });
+  }
+
+  const { assignee } = req.body || {};
+  let assigneeUser = null;
+  if (assignee === 'me') {
+    assigneeUser = req.user;
+  } else if (assignee) {
+    if (!mongoose.isValidObjectId(assignee)) {
+      return res.status(400).json({ success: false, message: 'Invalid assignee' });
+    }
+    assigneeUser = await User.findById(assignee).select('username role');
+    if (!assigneeUser || !['admin', 'superadmin'].includes(assigneeUser.role)) {
+      return res.status(400).json({ success: false, message: 'Reports can only be assigned to admins' });
+    }
+  }
+
+  report.assignedTo = assigneeUser ? assigneeUser._id : null;
+  report.assignedAt = assigneeUser ? new Date() : null;
+  report.status = assigneeUser ? 'reviewing' : 'pending';
+  await report.save();
+  await report.populate('assignedTo', 'username profilePicture');
+
+  await audit.record(req, {
+    action: 'report.assign',
+    targetType: 'report',
+    targetId: report._id,
+    targetUser: report.targetUser || null,
+    details: { assignedTo: assigneeUser ? String(assigneeUser._id) : null, assigneeUsername: assigneeUser?.username || null },
+  });
+
+  res.status(200).json({ success: true, data: report });
+});
+
+/** GET /api/v1/admin/admins: who reports can be assigned to. */
+exports.getAdmins = catchAsync(async (req, res) => {
+  const admins = await User.find({ role: { $in: ['admin', 'superadmin'] } })
+    .select('username name profilePicture role')
+    .sort({ username: 1 })
+    .limit(200)
+    .lean();
+  res.status(200).json({ success: true, data: admins });
+});
+
 // PUT /api/v1/admin/reports/:reportId/action
 exports.takeReportAction = catchAsync(async (req, res) => {
   const { action, adminNotes } = req.body;
@@ -705,6 +780,9 @@ exports.takeReportAction = catchAsync(async (req, res) => {
       .status(404)
       .json({ success: false, message: 'Report not found' });
   }
+
+  // Strikes count once per report, when it is first acted on.
+  const wasOpen = ['pending', 'reviewing'].includes(report.status);
 
   report.reviewedBy = req.user._id;
   report.reviewedAt = new Date();
@@ -778,10 +856,7 @@ exports.takeReportAction = catchAsync(async (req, res) => {
       report.status = 'resolved';
       report.actionTaken = 'user_banned';
       if (report.targetUser) {
-        await User.findByIdAndUpdate(report.targetUser, {
-          isBanned: true,
-          banReason: 'Banned due to reported content',
-        });
+        await moderation.banAccount(report.targetUser, 'Banned due to reported content');
         disconnectUser(report.targetUser);
       }
       break;
@@ -795,6 +870,14 @@ exports.takeReportAction = catchAsync(async (req, res) => {
 
   await report.save();
 
+  // A confirmed violation: one strike, and an automatic ban (with its
+  // devices blocked) at MODERATION_STRIKE_LIMIT.
+  let strike = null;
+  if (wasOpen && report.targetUser && ['remove_content', 'warn_user', 'suspend_user'].includes(action)) {
+    strike = await moderation.addStrike(report.targetUser, `Report ${report._id}: ${report.reason}`);
+    if (strike.banned) disconnectUser(report.targetUser);
+  }
+
   await audit.record(req, {
     action: `report.${action}`,
     targetType: 'report',
@@ -805,6 +888,7 @@ exports.takeReportAction = catchAsync(async (req, res) => {
       reportReason: report.reason,
       reportedType: report.targetType,
       ...(contentSnapshot ? { content: contentSnapshot } : {}),
+      ...(strike ? { strikes: strike.strikes, autoBanned: strike.banned } : {}),
     },
   });
 
@@ -812,6 +896,7 @@ exports.takeReportAction = catchAsync(async (req, res) => {
     success: true,
     message: `Report ${action} successfully`,
     data: report,
+    ...(strike ? { strikes: strike.strikes, autoBanned: strike.banned } : {}),
   });
 });
 
@@ -1017,5 +1102,110 @@ exports.getAuditLog = catchAsync(async (req, res) => {
     data: entries,
     actions: AdminAction.ACTIONS,
     pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+  });
+});
+
+/* ======================================================
+   BULK ACTIONS
+   POST /api/v1/admin/bulk
+   Body: { type, action, ids: [...] (≤ 100), reason?, adminNotes?, days? }
+
+   Each item goes through the same handler as the single-item endpoint,
+   so role guards, content cleanup, strikes and the audit log are
+   exactly the same. Items are processed one by one; one failure doesn't
+   stop the rest. Returns per-item results.
+====================================================== */
+const MAX_BULK = 100;
+
+/** Runs an Express handler in-process and captures its response. */
+const runHandler = (handler, req, { params, body }) =>
+  new Promise((resolve) => {
+    const subReq = Object.create(req);
+    subReq.params = params;
+    subReq.body = body;
+    const result = { status: 200, body: null };
+    const subRes = {
+      status(code) {
+        result.status = code;
+        return subRes;
+      },
+      json(payload) {
+        result.body = payload;
+        resolve(result);
+        return subRes;
+      },
+      set() {
+        return subRes;
+      },
+    };
+    const next = (err) => {
+      resolve({
+        status: err?.statusCode || 500,
+        body: { success: false, message: err?.statusCode ? err.message : 'Failed' },
+      });
+    };
+    Promise.resolve(handler(subReq, subRes, next)).catch(next);
+  });
+
+const BULK = {
+  reports: {
+    param: 'reportId',
+    actions: {
+      dismiss: (b) => [exports.takeReportAction, { action: 'dismiss', adminNotes: b.adminNotes }],
+      remove_content: (b) => [exports.takeReportAction, { action: 'remove_content', adminNotes: b.adminNotes }],
+      warn_user: (b) => [exports.takeReportAction, { action: 'warn_user', adminNotes: b.adminNotes }],
+      assign_me: () => [exports.assignReport, { assignee: 'me' }],
+      unassign: () => [exports.assignReport, { assignee: null }],
+    },
+  },
+  posts: { param: 'postId', actions: { delete: (b) => [exports.deletePost, { reason: b.reason }] } },
+  reels: { param: 'reelId', actions: { delete: (b) => [exports.deleteReel, { reason: b.reason }] } },
+  stories: { param: 'storyId', actions: { delete: (b) => [exports.deleteStory, { reason: b.reason }] } },
+  comments: { param: 'commentId', actions: { delete: (b) => [exports.deleteComment, { reason: b.reason }] } },
+  users: {
+    param: 'userId',
+    actions: {
+      ban: (b) => [exports.banUser, { reason: b.reason }],
+      unban: (b) => [exports.unbanUser, { reason: b.reason }],
+      suspend: (b) => [exports.suspendUser, { days: b.days, reason: b.reason }],
+    },
+  },
+};
+
+exports.bulkAction = catchAsync(async (req, res) => {
+  const { type, action, ids } = req.body || {};
+  const spec = BULK[type];
+  const make = spec?.actions[action];
+  if (!make) {
+    return res.status(400).json({ success: false, message: 'Unknown bulk type or action' });
+  }
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return res.status(400).json({ success: false, message: 'ids must be a non-empty array' });
+  }
+  if (ids.length > MAX_BULK) {
+    return res.status(400).json({ success: false, message: `At most ${MAX_BULK} items at a time` });
+  }
+
+  const unique = [...new Set(ids.map(String))];
+  const results = [];
+  for (const id of unique) {
+    if (!mongoose.isValidObjectId(id)) {
+      results.push({ id, ok: false, status: 400, message: 'Invalid id' });
+      continue;
+    }
+    const [handler, body] = make(req.body);
+    const out = await runHandler(handler, req, { params: { [spec.param]: id }, body });
+    results.push({
+      id,
+      ok: out.status < 400,
+      status: out.status,
+      ...(out.status >= 400 ? { message: out.body?.message || 'Failed' } : {}),
+    });
+  }
+
+  const succeeded = results.filter((r) => r.ok).length;
+  res.status(200).json({
+    success: true,
+    data: { succeeded, failed: results.length - succeeded, results },
   });
 });

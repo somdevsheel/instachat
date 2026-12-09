@@ -31,8 +31,6 @@ import {
   setViewedStories,
 } from '@instachat/shared/src/redux/slices/storySlice';
 import { fetchReels } from '@instachat/shared/src/redux/slices/reelSlice';
-import { setUnreadCount } from '@instachat/shared/src/redux/slices/notificationSlice';
-import { getUnreadCount } from '@instachat/shared/src/api/Notification.api';
 import FeedPost from '../../components/organisms/FeedPost';
 import StoryList from '../../components/story/StoryList';
 import FeedTabs from '../../components/molecules/FeedTabs';
@@ -42,7 +40,7 @@ import { ROUTES } from '../../navigation/routes.constants';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
 import feedEvents from '@instachat/shared/src/utils/feedEvents';
 import colors, { gradients } from '../../theme/colors';
-import logger from '@instachat/shared/src/utils/logger';
+import NotificationBell from '../../components/molecules/NotificationBell';
 
 const formatCount = (n) => {
   const num = Number(n) || 0;
@@ -65,9 +63,6 @@ const HomeScreen = ({ navigation }) => {
     hasMore,
     filter: loadedFilter,
   } = useSelector(state => state.feed);
-  const unreadCount = useSelector(
-    state => state.notifications.unreadCount
-  );
   const reels = useSelector(state => state.reels.reels);
 
   const [showMenu, setShowMenu] = useState(false);
@@ -93,18 +88,6 @@ const HomeScreen = ({ navigation }) => {
   }, [dispatch]);
 
   /* ======================
-     FETCH UNREAD COUNT
-  ====================== */
-  const fetchUnreadCount = useCallback(async () => {
-    try {
-      const res = await getUnreadCount();
-      dispatch(setUnreadCount(res.data.count));
-    } catch (err) {
-      logger.error('Unread count error:', err);
-    }
-  }, [dispatch]);
-
-  /* ======================
      INITIAL LOAD (FOCUS SAFE)
   ====================== */
   // The feed itself is only (re)loaded when empty or when the tab
@@ -119,21 +102,12 @@ const HomeScreen = ({ navigation }) => {
       }
       dispatch(fetchStories());
       if (reels.length === 0) dispatch(fetchReels({ page: 1 }));
-      fetchUnreadCount();
-    }, [dispatch, fetchUnreadCount, reels.length, activeFilter, postsLoaded, loadedFilter])
+    }, [dispatch, reels.length, activeFilter, postsLoaded, loadedFilter])
   );
 
   const handleEndReached = useCallback(() => {
     if (hasMore) dispatch(fetchMoreFeed());
   }, [dispatch, hasMore]);
-
-  /* ======================
-     UNREAD COUNT POLLING
-  ====================== */
-  useEffect(() => {
-    const interval = setInterval(fetchUnreadCount, 30000);
-    return () => clearInterval(interval);
-  }, [fetchUnreadCount]);
 
   /* ======================
      REFRESH AFTER UPLOAD
@@ -176,8 +150,7 @@ const HomeScreen = ({ navigation }) => {
   const handleRefresh = useCallback(() => {
     dispatch(fetchFeed(activeFilter));
     dispatch(fetchStories());
-    fetchUnreadCount();
-  }, [dispatch, fetchUnreadCount, activeFilter]);
+  }, [dispatch, activeFilter]);
 
   const { refreshing, onRefresh } = usePullToRefresh(handleRefresh);
 
@@ -238,10 +211,6 @@ const HomeScreen = ({ navigation }) => {
     navigation.navigate(ROUTES.CREATE_STORY);
   };
 
-  const goToNotifications = () => {
-    navigation.getParent().navigate(ROUTES.NOTIFICATIONS);
-  };
-
   const goToManageCloseFriends = () => {
     navigation.navigate(ROUTES.MANAGE_CLOSE_FRIENDS);
   };
@@ -258,7 +227,7 @@ const HomeScreen = ({ navigation }) => {
   );
 
   const goToReels = () => {
-    navigation.getParent().navigate(ROUTES.REELS);
+    navigation.navigate(ROUTES.REELS);
   };
 
   const renderHeader = () => (
@@ -336,23 +305,25 @@ const HomeScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.headerActions}>
-          <TouchableOpacity style={styles.headerIconBtn} onPress={openMenu}>
+          <TouchableOpacity
+            style={styles.headerIconBtn}
+            onPress={() => navigation.getParent().navigate(ROUTES.COMMUNITY)}
+            accessibilityLabel="Groups, events and marketplace"
+          >
+            <Ionicons name="people-circle-outline" size={22} color="#fff" />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.headerIconBtn} onPress={openMenu} accessibilityLabel="Create">
             <Ionicons name="add-outline" size={22} color="#fff" />
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.headerIconBtn, styles.notificationIcon]}
-            onPress={goToNotifications}
+            style={styles.headerIconBtn}
+            onPress={() => navigation.getParent().navigate(ROUTES.SEARCH)}
+            accessibilityLabel="Search"
           >
-            <Ionicons name="heart-outline" size={20} color="#fff" />
-            {unreadCount > 0 && (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>
-                  {unreadCount > 99 ? '99+' : unreadCount}
-                </Text>
-              </View>
-            )}
+            <Ionicons name="search-outline" size={20} color="#fff" />
           </TouchableOpacity>
+          <NotificationBell style={styles.headerIconBtn} size={20} />
         </View>
       </View>
 
@@ -445,24 +416,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceRaised,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  notificationIcon: { position: 'relative' },
-  badge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    backgroundColor: colors.accentPink,
-    borderRadius: 10,
-    minWidth: 16,
-    height: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 4,
-  },
-  badgeText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: 'bold',
   },
   storyContainer: { marginVertical: 10 },
   reelsSection: { marginBottom: 10 },

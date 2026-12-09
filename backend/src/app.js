@@ -3,6 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const crypto = require('crypto');
 const logger = require('./utils/logger');
+const metrics = require('./utils/metrics');
 const path = require('path');
 
 // Routes
@@ -47,19 +48,29 @@ app.use((req, res, next) => {
 
   const start = process.hrtime.bigint();
   res.on('finish', () => {
+    const durationMs = Math.round(Number(process.hrtime.bigint() - start) / 1e6);
+    // Latency/error metrics (utils/metrics.js); slow ones are logged at warn.
+    const slow = metrics.observeRequest(req, res.statusCode, durationMs);
     // Path only — query strings can carry search terms / tokens.
-    logger.info('request', {
+    logger[slow ? 'warn' : 'info'](slow ? 'slow request' : 'request', {
       requestId: req.id,
       method: req.method,
       path: req.baseUrl + req.path,
+      route: slow ? metrics.routeOf(req) : undefined,
       status: res.statusCode,
-      durationMs: Math.round(Number(process.hrtime.bigint() - start) / 1e6),
+      durationMs,
       userId: req.user?._id?.toString(),
       ip: req.ip,
     });
   });
   next();
 });
+
+/* ============================
+   PROMETHEUS METRICS
+   404 unless METRICS_TOKEN is set (scrapers send it as a Bearer token).
+============================ */
+app.get('/metrics', metrics.metricsHandler);
 
 /* ============================
    BASIC HEALTH CHECK
@@ -130,7 +141,7 @@ app.use(
   cors({
     origin: corsOriginValidator,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Auth-Mode', 'X-Auth-Client'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Auth-Mode', 'X-Auth-Client', 'X-Device-Id'],
     // The web app's refresh token is an httpOnly cookie (only sent to
     // /api/v1/auth). Origins are still restricted by corsOriginValidator.
     credentials: true,

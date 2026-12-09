@@ -24,9 +24,20 @@ import {
   sendMessage,
   addMessage,
   messageDeleted,
+  messageReactionUpdated,
   markChatRead,
+  messagesDelivered,
+  deleteMessage,
+  reactToMessage,
+  scheduleUnsend,
+  UNSEND_UNDO_MS,
+  refreshChat,
+  chatRemoved,
 } from '@instachat/shared/src/redux/slices/chatSlice';
-import MessageBubble from '../../components/molecules/MessageBubble';
+import { chatTitle, otherParticipant, presenceLabel } from '@instachat/shared/src/utils/chatDisplay';
+import { ROUTES } from '../../navigation/routes.constants';
+import MessageBubble, { quotePreview } from '../../components/molecules/MessageBubble';
+import MessageActionSheet from '../../components/molecules/MessageActionSheet';
 import { Ionicons } from '@expo/vector-icons';
 import {
   initSocket,
@@ -35,7 +46,7 @@ import {
   emitTyping,
   emitStopTyping,
 } from '@instachat/shared/src/services/socket';
-import { markChatRead as markChatReadApi } from '@instachat/shared/src/api/Chat.api';
+import { markChatRead as markChatReadApi, getChatDetails } from '@instachat/shared/src/api/Chat.api';
 import api from '@instachat/shared/src/services/api';
 import colors from '../../theme/colors';
 import { uploadChatMedia } from '../../utils/uploadChatMedia';
@@ -62,21 +73,53 @@ const ChatDetailScreen = ({ route, navigation }) => {
   const [pendingAttachment, setPendingAttachment] = useState(null);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [lightboxAttachment, setLightboxAttachment] = useState(null);
+  const [actionTarget, setActionTarget] = useState(null); // { message, myReaction }
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [unsendToast, setUnsendToast] = useState(null); // { undo }
 
   const { messages, loading, loadingOlder, hasMoreMessages } = useSelector(
     state => state.chat
   );
   const { user } = useSelector(state => state.auth);
+  const chat = useSelector(state => state.chat.chats.find(c => c._id === chatId));
+  const isGroup = !!(route?.params?.isGroup || chat?.isGroup);
+  const title = isGroup ? chatTitle(chat, user?._id) || 'Group' : username;
 
   /* =========================
      VALIDATION
   ========================= */
   useEffect(() => {
-    if (!chatId || !receiverId) {
+    if (!chatId || (!isGroup && !receiverId)) {
       Alert.alert('Error', 'Invalid chat');
       navigation.goBack();
     }
-  }, [chatId, receiverId, navigation]);
+  }, [chatId, receiverId, isGroup, navigation]);
+
+  // Groups: make sure the members/name are loaded (deep link, new group).
+  useEffect(() => {
+    if (isGroup && chatId) dispatch(refreshChat(chatId));
+  }, [isGroup, chatId, dispatch]);
+
+  // 1-to-1: "Active now" / "Active 5 minutes ago", refreshed every minute.
+  const [presence, setPresence] = useState('');
+  useEffect(() => {
+    if (isGroup || !chatId) return undefined;
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await getChatDetails(chatId);
+        if (alive) setPresence(presenceLabel(otherParticipant(res.data, user?._id)));
+      } catch {
+        if (alive) setPresence('');
+      }
+    };
+    load();
+    const timer = setInterval(load, 60000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [chatId, isGroup, user?._id]);
 
   /* =========================
      LOAD MESSAGES
@@ -120,7 +163,10 @@ const ChatDetailScreen = ({ route, navigation }) => {
      SOCKET EVENTS
   ========================= */
   useEffect(() => {
-    const onMessage = msg => dispatch(addMessage(msg));
+    // Only this chat's messages (others arrive for the inbox too).
+    const onMessage = msg => {
+      if (String(msg.chat) === chatId) dispatch(addMessage(msg));
+    };
     const onDelete = payload => dispatch(messageDeleted(payload));
 
     // Fired when the other participant reads what I've sent in this chat.
@@ -130,8 +176,24 @@ const ChatDetailScreen = ({ route, navigation }) => {
       }
     };
 
+    const onDelivered = (data) => {
+      if (String(data.chatId) === chatId) dispatch(messagesDelivered(data));
+    };
+
     const onTyping = () => setTyping(true);
     const onStopTyping = () => setTyping(false);
+    const onReaction = (data) => {
+      if (String(data.chatId) === chatId) dispatch(messageReactionUpdated(data));
+    };
+    const onGroupUpdated = (data) => {
+      if (data.chatId === chatId) dispatch(refreshChat(chatId));
+    };
+    const onRemoved = (data) => {
+      if (data.chatId !== chatId) return;
+      dispatch(chatRemoved(chatId));
+      Alert.alert('Removed', "You're no longer in this group.");
+      navigation.navigate(ROUTES.CHAT_LIST);
+    };
 
     // initSocket() resolves once the real connection is ready — reading
     // getSocket() synchronously here would often return null (the socket
@@ -146,8 +208,12 @@ const ChatDetailScreen = ({ route, navigation }) => {
       socket.on('message_received', onMessage);
       socket.on('message_deleted', onDelete);
       socket.on('messages_read', onRead);
+      socket.on('messages_delivered', onDelivered);
       socket.on('typing', onTyping);
       socket.on('stop_typing', onStopTyping);
+      socket.on('message_reaction', onReaction);
+      socket.on('group_updated', onGroupUpdated);
+      socket.on('removed_from_group', onRemoved);
     });
 
     return () => {
@@ -155,10 +221,14 @@ const ChatDetailScreen = ({ route, navigation }) => {
       boundSocket?.off('message_received', onMessage);
       boundSocket?.off('message_deleted', onDelete);
       boundSocket?.off('messages_read', onRead);
+      boundSocket?.off('messages_delivered', onDelivered);
       boundSocket?.off('typing', onTyping);
       boundSocket?.off('stop_typing', onStopTyping);
+      boundSocket?.off('message_reaction', onReaction);
+      boundSocket?.off('group_updated', onGroupUpdated);
+      boundSocket?.off('removed_from_group', onRemoved);
     };
-  }, [chatId, dispatch, user?._id]);
+  }, [chatId, dispatch, user?._id, navigation]);
 
   /* =========================
      AUTO SCROLL
@@ -237,6 +307,36 @@ const ChatDetailScreen = ({ route, navigation }) => {
   };
 
   /* =========================
+     MESSAGE ACTIONS
+  ========================= */
+  useEffect(() => {
+    if (!unsendToast) return undefined;
+    const t = setTimeout(() => setUnsendToast(null), UNSEND_UNDO_MS);
+    return () => clearTimeout(t);
+  }, [unsendToast]);
+
+  const handleReact = async (message, emoji) => {
+    const result = await dispatch(reactToMessage({ messageId: message._id, emoji }));
+    if (reactToMessage.rejected.match(result)) {
+      Alert.alert('Failed', result.payload || 'Could not react');
+    }
+  };
+
+  const handleUnsend = (message) => {
+    if (replyingTo?._id === message._id) setReplyingTo(null);
+    setUnsendToast({ undo: scheduleUnsend(dispatch, message._id) });
+  };
+
+  const handleUndoUnsend = () => {
+    unsendToast?.undo();
+    setUnsendToast(null);
+  };
+
+  const handleDeleteForMe = (message) => {
+    dispatch(deleteMessage({ messageId: message._id, mode: 'me' }));
+  };
+
+  /* =========================
      SEND MESSAGE
   ========================= */
   const handleSend = async () => {
@@ -259,21 +359,23 @@ const ChatDetailScreen = ({ route, navigation }) => {
       setUploadingAttachment(false);
     }
 
+    const replyTo = replyingTo?._id;
     setText('');
     setPendingAttachment(null);
+    setReplyingTo(null);
     setSending(true);
 
-    try {
-      await dispatch(
-        sendMessage({
-          chatId,
-          receiverId,
-          text: messageText,
-          attachment,
-        })
-      );
-    } catch {
-      Alert.alert('Failed', 'Message not sent');
+    const result = await dispatch(
+      sendMessage({
+        chatId,
+        receiverId: isGroup ? undefined : receiverId,
+        text: messageText,
+        attachment,
+        replyTo,
+      })
+    );
+    if (sendMessage.rejected.match(result)) {
+      Alert.alert('Failed', result.payload || 'Message not sent');
       setText(messageText);
     }
 
@@ -288,12 +390,38 @@ const ChatDetailScreen = ({ route, navigation }) => {
           <Ionicons name="arrow-back" size={26} color="#fff" />
         </TouchableOpacity>
 
-        <Image
-          source={avatarSource(profilePicture)}
-          style={styles.avatar}
-        />
+        {isGroup ? (
+          <TouchableOpacity
+            style={styles.groupHeader}
+            onPress={() => navigation.navigate(ROUTES.GROUP_INFO, { chatId })}
+            accessibilityLabel="Group details"
+          >
+            <View style={[styles.avatar, styles.groupIcon]}>
+              <Ionicons name="people" size={18} color={colors.accentLight} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.name} numberOfLines={1}>{title}</Text>
+              {!!chat && (
+                <Text style={styles.memberCount}>{chat.participants.length} members</Text>
+              )}
+            </View>
+          </TouchableOpacity>
+        ) : (
+          <>
+            <View>
+              <Image
+                source={avatarSource(profilePicture)}
+                style={styles.avatar}
+              />
+              {presence === 'Active now' && <View style={styles.onlineDot} />}
+            </View>
 
-        <Text style={styles.name}>{username}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.name} numberOfLines={1}>{username}</Text>
+              {!!presence && <Text style={styles.memberCount}>{presence}</Text>}
+            </View>
+          </>
+        )}
       </View>
 
       {/* BODY */}
@@ -313,14 +441,26 @@ const ChatDetailScreen = ({ route, navigation }) => {
               ref={flatListRef}
               data={messages}
               keyExtractor={item => item._id}
-              renderItem={({ item }) => (
+              renderItem={({ item, index }) => (
                 <MessageBubble
                   message={item}
+                  // Groups: name the sender above the first of their run.
+                  senderName={
+                    isGroup &&
+                    (messages[index - 1]?.type === 'system' ||
+                      (messages[index - 1]?.sender?._id || messages[index - 1]?.sender) !==
+                        (item.sender?._id || item.sender))
+                      ? item.sender?.username
+                      : null
+                  }
                   isOwnMessage={
                     (item.sender?._id || item.sender) ===
                     user._id
                   }
+                  currentUserId={user._id}
                   onOpenAttachment={setLightboxAttachment}
+                  onLongPress={(message, myReaction) => setActionTarget({ message, myReaction })}
+                  onRemoveReaction={(message) => handleReact(message, null)}
                 />
               )}
               onScrollBeginDrag={() => {
@@ -352,6 +492,36 @@ const ChatDetailScreen = ({ route, navigation }) => {
             <Text style={styles.typing}>typing…</Text>
           )}
         </View>
+
+        {/* UNDO UNSEND */}
+        {unsendToast && (
+          <View style={styles.undoToast}>
+            <Text style={styles.undoToastText}>Message unsent</Text>
+            <TouchableOpacity onPress={handleUndoUnsend}>
+              <Text style={styles.undoToastAction}>Undo</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* REPLYING TO */}
+        {replyingTo && (
+          <View style={styles.replyBar}>
+            <View style={styles.replyBarBody}>
+              <Text style={styles.replyBarTitle}>
+                Replying to{' '}
+                {(replyingTo.sender?._id || replyingTo.sender) === user._id
+                  ? 'yourself'
+                  : replyingTo.sender?.username || username}
+              </Text>
+              <Text style={styles.replyBarText} numberOfLines={1}>
+                {quotePreview(replyingTo)}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => setReplyingTo(null)}>
+              <Ionicons name="close-circle" size={22} color={colors.textFaint} />
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* ATTACHMENT PREVIEW */}
         {pendingAttachment && (
@@ -412,6 +582,19 @@ const ChatDetailScreen = ({ route, navigation }) => {
         </View>
       </KeyboardAvoidingView>
 
+      <MessageActionSheet
+        message={actionTarget?.message}
+        isOwnMessage={
+          (actionTarget?.message?.sender?._id || actionTarget?.message?.sender) === user._id
+        }
+        myReaction={actionTarget?.myReaction}
+        onReact={handleReact}
+        onReply={setReplyingTo}
+        onUnsend={handleUnsend}
+        onDeleteForMe={handleDeleteForMe}
+        onClose={() => setActionTarget(null)}
+      />
+
       {/* ATTACHMENT LIGHTBOX */}
       <Modal
         visible={!!lightboxAttachment}
@@ -460,6 +643,58 @@ export default ChatDetailScreen;
 ========================= */
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
+
+  groupHeader: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  groupIcon: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceRaised,
+  },
+  memberCount: { color: colors.textSecondary, fontSize: 12, marginLeft: 10 },
+  onlineDot: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#22c55e',
+    borderWidth: 2,
+    borderColor: colors.bg,
+  },
+
+  undoToast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: 12,
+    marginBottom: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: colors.surfaceRaised,
+  },
+  undoToastText: { color: colors.textPrimary, fontSize: 14 },
+  undoToastAction: { color: colors.accentLight, fontSize: 14, fontWeight: '600' },
+
+  replyBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderTopWidth: 0.5,
+    borderTopColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  replyBarBody: {
+    flex: 1,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.accent,
+    paddingLeft: 8,
+    marginRight: 8,
+  },
+  replyBarTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '600' },
+  replyBarText: { color: colors.textSecondary, fontSize: 13 },
 
   header: {
     flexDirection: 'row',

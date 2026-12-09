@@ -9,19 +9,30 @@ import {
   Pressable,
   Alert,
   Modal,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  Animated,
 } from 'react-native';
 import { Video, ResizeMode } from 'expo-av';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useSelector } from 'react-redux';
 
-import { likePost, deletePost, toggleSavePost } from '@instachat/shared/src/api/Posts.api';
+import {
+  likePost,
+  deletePost,
+  toggleSavePost,
+  updatePost,
+} from '@instachat/shared/src/api/Posts.api';
 import { ROUTES } from '../../navigation/routes.constants';
 import { getSocket } from '@instachat/shared/src/services/socket';
 import colors from '../../theme/colors';
 import ReportModal from '../ReportModal';
 import ShareSheet from '../organisms/ShareSheet';
 import { avatarSource } from '../../utils/avatar';
+import PostImage from '../atoms/PostImage';
+import { tapLight } from '../../utils/haptics';
 
 const formatCount = (n) => {
   const num = Number(n) || 0;
@@ -58,6 +69,7 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
   const navigation = useNavigation();
   const videoRef = useRef(null);
   const lastTapRef = useRef(0);
+  const heartAnim = useRef(new Animated.Value(0)).current;
 
   const currentUserId = useSelector(
     state => state.auth?.user?._id
@@ -77,7 +89,18 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
         : original.media
       : post?.media) || {};
   const mediaUrl = media?.variants?.original;
-  const caption = original ? original.caption : post?.caption;
+  // The post's own caption can be edited in place (not a repost's: the
+  // caption shown there is the original's).
+  const [ownCaption, setOwnCaption] = useState(post?.caption || '');
+  const [editedAt, setEditedAt] = useState(post?.editedAt || null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  useEffect(() => {
+    setOwnCaption(post?.caption || '');
+    setEditedAt(post?.editedAt || null);
+  }, [post?.caption, post?.editedAt]);
+  const caption = original ? original.caption : ownCaption;
 
   /* =========================
      LIKE STATE (SOURCE OF TRUTH)
@@ -151,6 +174,7 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
   const handleLike = async () => {
     const nextLiked = !liked;
 
+    if (nextLiked) tapLight();
     setLiked(nextLiked);
     setLikesCount(c => (nextLiked ? c + 1 : Math.max(0, c - 1)));
 
@@ -181,8 +205,17 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
   ========================= */
   const handleDoubleTap = () => {
     const now = Date.now();
-    if (now - lastTapRef.current < 300 && !liked) {
-      handleLike();
+    if (now - lastTapRef.current < 300) {
+      lastTapRef.current = 0;
+      // Big heart over the photo; a double tap only ever likes.
+      heartAnim.setValue(0);
+      Animated.sequence([
+        Animated.spring(heartAnim, { toValue: 1, friction: 4, useNativeDriver: true }),
+        Animated.timing(heartAnim, { toValue: 0, duration: 250, delay: 350, useNativeDriver: true }),
+      ]).start();
+      if (!liked) handleLike();
+      else tapLight();
+      return;
     }
     lastTapRef.current = now;
   };
@@ -236,6 +269,7 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
   const openComments = () => {
     navigation.navigate(ROUTES.COMMENTS, {
       postId: post._id,
+      ownerId: user._id,
     });
   };
 
@@ -280,6 +314,30 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
   };
 
   const isOwnPost = user._id === currentUserId;
+
+  const handleEditPress = () => {
+    closeMenu();
+    setDraft(ownCaption);
+    setTimeout(() => setEditing(true), 300);
+  };
+
+  const saveEdit = async () => {
+    if (!mediaUrl && !draft.trim()) {
+      Alert.alert('Empty post', 'A text post needs some text.');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const res = await updatePost(post._id, { caption: draft });
+      setOwnCaption(res.data?.caption ?? draft.trim());
+      setEditedAt(res.data?.editedAt || new Date().toISOString());
+      setEditing(false);
+    } catch (err) {
+      Alert.alert('Error', err?.response?.data?.message || 'Failed to save changes');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const openOriginalProfile = () => {
     const username = original?.user?.username;
@@ -354,13 +412,22 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
 
       {/* MEDIA */}
       {!!mediaUrl && (
-      <Pressable onPress={handleDoubleTap}>
+      <Pressable onPress={handleDoubleTap} accessibilityHint="Double-tap to like">
         <View style={styles.mediaContainer}>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.doubleTapHeart,
+              {
+                opacity: heartAnim,
+                transform: [{ scale: heartAnim.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }],
+              },
+            ]}
+          >
+            <Ionicons name="heart" size={96} color="#fff" />
+          </Animated.View>
           {media.type === 'image' && (
-            <Image
-              source={{ uri: mediaUrl }}
-              style={styles.media}
-            />
+            <PostImage media={media} style={styles.media} />
           )}
 
           {media.type === 'video' && (
@@ -464,7 +531,10 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
         )}
 
         {!!post.createdAt && (
-          <Text style={styles.timestamp}>{timeAgo(post.createdAt)}</Text>
+          <Text style={styles.timestamp}>
+            {timeAgo(post.createdAt)}
+            {editedAt ? ' · Edited' : ''}
+          </Text>
         )}
       </View>
 
@@ -482,6 +552,14 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
           >
             {isOwnPost ? (
               <>
+                {!original && (
+                  <>
+                    <TouchableOpacity style={styles.menuItem} onPress={handleEditPress}>
+                      <Text style={styles.menuText}>Edit</Text>
+                    </TouchableOpacity>
+                    <View style={styles.menuDivider} />
+                  </>
+                )}
                 <TouchableOpacity
                   style={styles.menuItem}
                   onPress={handleDeletePress}
@@ -521,6 +599,41 @@ const FeedPost = ({ post, isVisible = true, onPostDeleted }) => {
             </TouchableOpacity>
           </View>
         </Pressable>
+      </Modal>
+
+      {/* EDIT CAPTION */}
+      <Modal
+        transparent
+        visible={editing}
+        animationType="fade"
+        onRequestClose={() => !savingEdit && setEditing(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.menuBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={[styles.menuSheet, styles.editSheet]}>
+            <Text style={styles.editTitle}>Edit caption</Text>
+            <TextInput
+              style={styles.editInput}
+              value={draft}
+              onChangeText={setDraft}
+              multiline
+              maxLength={2200}
+              autoFocus
+              placeholder="Write a caption…"
+              placeholderTextColor={colors.textFaint}
+            />
+            <View style={styles.editActions}>
+              <TouchableOpacity onPress={() => setEditing(false)} disabled={savingEdit}>
+                <Text style={styles.editCancel}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={saveEdit} disabled={savingEdit}>
+                <Text style={styles.editSave}>{savingEdit ? 'Saving…' : 'Save'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* REPORT MODAL */}
@@ -642,6 +755,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceRaised,
   },
 
+  doubleTapHeart: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
   media: {
     width: '100%',
     height: '100%',
@@ -752,4 +872,27 @@ const styles = StyleSheet.create({
     height: 0.5,
     backgroundColor: colors.border,
   },
+
+  editSheet: { paddingHorizontal: 16, paddingTop: 16 },
+  editTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '600', marginBottom: 12 },
+  editInput: {
+    minHeight: 90,
+    maxHeight: 220,
+    color: colors.textPrimary,
+    fontSize: 15,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: 10,
+    textAlignVertical: 'top',
+    backgroundColor: colors.surface,
+  },
+  editActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 24,
+    paddingVertical: 14,
+  },
+  editCancel: { color: colors.textSecondary, fontSize: 15 },
+  editSave: { color: colors.accentLight, fontSize: 15, fontWeight: '600' },
 });

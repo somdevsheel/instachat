@@ -13,11 +13,29 @@ const ReportSchema = new mongoose.Schema(
     /* =========================
        WHO REPORTED
     ========================= */
+    // Absent for automatic reports (source 'auto').
     reporter: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: true,
+      required: function () {
+        return this.source !== 'auto';
+      },
       index: true,
+    },
+
+    // 'user': filed by someone; 'auto': raised by the upload scan
+    // (services/moderation.service.js).
+    source: {
+      type: String,
+      enum: ['user', 'auto'],
+      default: 'user',
+      index: true,
+    },
+
+    // What the automatic scan saw.
+    scanLabels: {
+      type: [{ name: String, parent: String, confidence: Number, _id: false }],
+      default: undefined,
     },
 
     /* =========================
@@ -88,6 +106,17 @@ const ReportSchema = new mongoose.Schema(
       index: true,
     },
 
+    // Report queue: the admin working on it (PUT /admin/reports/:id/assign).
+    assignedTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    assignedAt: {
+      type: Date,
+      default: null,
+    },
+
     reviewedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -126,6 +155,7 @@ const ReportSchema = new mongoose.Schema(
    INDEXES
 ========================= */
 ReportSchema.index({ status: 1, createdAt: -1 });
+ReportSchema.index({ assignedTo: 1, status: 1, createdAt: -1 });
 ReportSchema.index({ targetType: 1, status: 1 });
 ReportSchema.index({ reporter: 1, createdAt: -1 });
 

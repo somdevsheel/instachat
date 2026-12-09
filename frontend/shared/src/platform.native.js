@@ -2,6 +2,7 @@
  * Per-platform settings for the shared code: this is the mobile build
  * (see platform.js for web).
  */
+import { Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 
 // No cookies: login returns a refresh token, kept in SecureStore.
@@ -29,3 +30,6 @@ export const showNotificationToast = (notification) => {
     onPress: () => Toast.hide(),
   });
 };
+
+// Analytics platform tag (services/analytics.js).
+export const ANALYTICS_PLATFORM = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'mobile';

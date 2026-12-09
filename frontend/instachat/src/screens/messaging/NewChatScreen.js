@@ -1,4 +1,9 @@
-import React, { useEffect, useState } from 'react';
+/**
+ * New message: pick one person to open a 1-to-1 chat, or switch to
+ * "New group" to pick several and create a group chat. Also used to add
+ * people to an existing group (route params: { addToChatId, exclude }).
+ */
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,153 +12,242 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  Image,
+  Alert,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import api from '@instachat/shared/src/services/api';
-import logger from '@instachat/shared/src/utils/logger';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useDispatch } from 'react-redux';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { getMutualFollowers, searchUsers } from '@instachat/shared/src/api/User.api';
+import { addGroupMembers } from '@instachat/shared/src/api/Chat.api';
+import {
+  createGroup,
+  getOrCreateChat,
+  chatUpserted,
+} from '@instachat/shared/src/redux/slices/chatSlice';
+import { ROUTES } from '../../navigation/routes.constants';
+import colors from '../../theme/colors';
+import { avatarSource } from '../../utils/avatar';
 
 const NewChatScreen = () => {
   const navigation = useNavigation();
+  const dispatch = useDispatch();
+  const { addToChatId, exclude = [] } = useRoute().params || {};
+  const addMode = !!addToChatId;
 
+  const [groupMode, setGroupMode] = useState(addMode);
   const [query, setQuery] = useState('');
-  const [allUsers, setAllUsers] = useState([]);   // full mutual list
-  const [users, setUsers] = useState([]);         // filtered list
+  const [suggestions, setSuggestions] = useState([]);
+  const [results, setResults] = useState([]);
+  const [selected, setSelected] = useState([]);
+  const [groupName, setGroupName] = useState('');
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
-  /* =========================
-     LOAD MUTUAL FOLLOWERS
-  ========================= */
   useEffect(() => {
-    const loadMutualUsers = async () => {
-      try {
-        const res = await api.get('/api/v1/users/mutual');
-        const data = res.data?.data || [];
-        setAllUsers(data);
-        setUsers(data);
-      } catch (err) {
-        logger.debug('Mutual users load error:', err.message);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadMutualUsers();
+    getMutualFollowers()
+      .then(res => setSuggestions(res?.data || []))
+      .catch(() => setSuggestions([]))
+      .finally(() => setLoading(false));
   }, []);
 
-  /* =========================
-     LOCAL SEARCH (NO API)
-  ========================= */
-  const handleSearch = text => {
-    setQuery(text);
+  // Search everyone once something is typed (debounced).
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setResults([]);
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      searchUsers(encodeURIComponent(q))
+        .then(res => setResults(res?.data || []))
+        .catch(() => setResults([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [query]);
 
-    if (!text.trim()) {
-      setUsers(allUsers);
+  const hidden = useMemo(() => new Set(exclude.map(String)), [exclude]);
+  const list = (query.trim() ? results : suggestions).filter(u => !hidden.has(String(u._id)));
+  const isSelected = u => selected.some(s => s._id === u._id);
+
+  const openDirect = async user => {
+    const result = await dispatch(getOrCreateChat(user._id));
+    if (getOrCreateChat.fulfilled.match(result)) {
+      navigation.replace(ROUTES.CHAT_DETAIL, {
+        chatId: result.payload._id,
+        username: user.username,
+        receiverId: user._id,
+        profilePicture: user.profilePicture,
+      });
+    } else {
+      Alert.alert('Error', result.payload || 'Could not open the chat');
+    }
+  };
+
+  const handlePress = user => {
+    if (!groupMode) {
+      openDirect(user);
       return;
     }
-
-    const filtered = allUsers.filter(user =>
-      user.username.toLowerCase().includes(text.toLowerCase())
-    );
-
-    setUsers(filtered);
+    setSelected(prev => (isSelected(user) ? prev.filter(s => s._id !== user._id) : [...prev, user]));
   };
 
-  /* =========================
-     OPEN / CREATE CHAT
-  ========================= */
-  const handleSelectUser = async user => {
+  const handleSubmit = async () => {
+    setSubmitting(true);
     try {
-      const res = await api.get(`/api/v1/chats/with/${user._id}`);
-      const chat = res.data.data;
-
-      navigation.replace('ChatDetailScreen', {
-        chatId: chat._id,
-        username: user.username,
-        receiverId: user._id, // 🔐 E2EE-ready
-      });
+      if (addMode) {
+        const res = await addGroupMembers(addToChatId, selected.map(u => u._id));
+        dispatch(chatUpserted(res.data));
+        navigation.goBack();
+        return;
+      }
+      const result = await dispatch(
+        createGroup({ name: groupName.trim(), userIds: selected.map(u => u._id) })
+      );
+      if (createGroup.fulfilled.match(result)) {
+        navigation.replace(ROUTES.CHAT_DETAIL, { chatId: result.payload._id, isGroup: true });
+      } else {
+        Alert.alert('Error', result.payload || 'Could not create the group');
+      }
     } catch (err) {
-      logger.debug('Create chat error:', err.message);
+      Alert.alert('Error', err?.response?.data?.message || 'Could not add them');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const renderItem = ({ item }) => (
-    <TouchableOpacity
-      style={styles.userRow}
-      onPress={() => handleSelectUser(item)}
-    >
-      <Text style={styles.username}>{item.username}</Text>
-    </TouchableOpacity>
-  );
-
-  /* =========================
-     UI
-  ========================= */
-  if (loading) {
-    return (
-      <View style={styles.loader}>
-        <ActivityIndicator size="small" />
-      </View>
-    );
-  }
+  const minPeople = addMode ? 1 : 2;
+  const canSubmit = groupMode && selected.length >= minPeople && !submitting;
+  const title = addMode ? 'Add people' : groupMode ? 'New group' : 'New message';
 
   return (
-    <View style={styles.container}>
-      <TextInput
-        placeholder="Search mutual followers"
-        value={query}
-        onChangeText={handleSearch}
-        style={styles.input}
-        autoFocus
-      />
+    <SafeAreaView edges={['top']} style={styles.container}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} accessibilityLabel="Back">
+          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
+        </TouchableOpacity>
+        <Text style={styles.title}>{title}</Text>
+        {groupMode ? (
+          <TouchableOpacity onPress={handleSubmit} disabled={!canSubmit}>
+            {submitting ? (
+              <ActivityIndicator color={colors.accent} />
+            ) : (
+              <Text style={[styles.action, !canSubmit && styles.actionDisabled]}>
+                {addMode ? 'Add' : 'Create'}
+              </Text>
+            )}
+          </TouchableOpacity>
+        ) : (
+          <View style={{ width: 24 }} />
+        )}
+      </View>
 
-      {users.length === 0 ? (
-        <Text style={styles.emptyText}>No mutual followers found</Text>
-      ) : (
-        <FlatList
-          data={users}
-          keyExtractor={item => item._id}
-          renderItem={renderItem}
-          keyboardShouldPersistTaps="handled"
+      {!addMode && (
+        <TouchableOpacity
+          style={styles.modeRow}
+          onPress={() => {
+            setGroupMode(v => !v);
+            setSelected([]);
+          }}
+        >
+          <Ionicons
+            name={groupMode ? 'person-outline' : 'people-outline'}
+            size={20}
+            color={colors.accentLight}
+          />
+          <Text style={styles.modeText}>{groupMode ? 'Message one person' : 'New group'}</Text>
+        </TouchableOpacity>
+      )}
+
+      {groupMode && !addMode && (
+        <TextInput
+          style={styles.input}
+          placeholder="Group name (optional)"
+          placeholderTextColor={colors.textFaint}
+          value={groupName}
+          onChangeText={setGroupName}
+          maxLength={60}
         />
       )}
-    </View>
+
+      {groupMode && selected.length > 0 && (
+        <Text style={styles.selectedText} numberOfLines={2}>
+          {selected.map(u => u.username).join(', ')}
+        </Text>
+      )}
+
+      <TextInput
+        style={styles.input}
+        placeholder="Search people"
+        placeholderTextColor={colors.textFaint}
+        value={query}
+        onChangeText={setQuery}
+        autoCapitalize="none"
+      />
+
+      {loading ? (
+        <ActivityIndicator style={{ marginTop: 24 }} color={colors.accent} />
+      ) : (
+        <FlatList
+          data={list}
+          keyExtractor={item => item._id}
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={
+            !query.trim() && list.length > 0 ? <Text style={styles.section}>SUGGESTED</Text> : null
+          }
+          ListEmptyComponent={
+            <Text style={styles.emptyText}>
+              {query.trim() ? 'No one found' : 'Search for someone to message'}
+            </Text>
+          }
+          renderItem={({ item }) => (
+            <TouchableOpacity style={styles.userRow} onPress={() => handlePress(item)}>
+              <Image source={avatarSource(item.profilePicture)} style={styles.avatar} />
+              <Text style={styles.username}>{item.username}</Text>
+              {groupMode && (
+                <Ionicons
+                  name={isSelected(item) ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={22}
+                  color={isSelected(item) ? colors.accent : colors.textFaint}
+                />
+              )}
+            </TouchableOpacity>
+          )}
+        />
+      )}
+    </SafeAreaView>
   );
 };
 
 export default NewChatScreen;
 
-/* =========================
-   STYLES
-========================= */
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#585656',
-    paddingHorizontal: 16,
+  container: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: 16 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
   },
+  title: { color: colors.textPrimary, fontSize: 17, fontWeight: '600' },
+  action: { color: colors.accentLight, fontSize: 16, fontWeight: '600' },
+  actionDisabled: { opacity: 0.4 },
+  modeRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
+  modeText: { color: colors.accentLight, fontSize: 15, marginLeft: 8 },
   input: {
     height: 44,
-    borderBottomWidth: 1,
-    borderColor: '#ddd',
-    marginBottom: 12,
-    fontSize: 16,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+    fontSize: 15,
+    color: colors.textPrimary,
+    backgroundColor: colors.surfaceRaised,
   },
-  userRow: {
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderColor: '#eee',
-  },
-  username: {
-    fontSize: 16,
-  },
-  loader: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  emptyText: {
-    marginTop: 24,
-    textAlign: 'center',
-    color: '#888',
-  },
+  selectedText: { color: colors.textSecondary, fontSize: 13, marginBottom: 10 },
+  section: { color: colors.textFaint, fontSize: 12, fontWeight: '600', marginVertical: 6 },
+  userRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
+  avatar: { width: 40, height: 40, borderRadius: 20, marginRight: 12, backgroundColor: colors.surfaceRaised },
+  username: { flex: 1, fontSize: 15, color: colors.textPrimary },
+  emptyText: { marginTop: 24, textAlign: 'center', color: colors.textSecondary },
 });

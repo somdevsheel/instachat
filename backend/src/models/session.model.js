@@ -33,6 +33,8 @@ const sessionSchema = new mongoose.Schema(
 
     userAgent: { type: String, default: '' },
     ip: { type: String, default: '' },
+    // Client install id (X-Device-Id header), if sent.
+    deviceId: { type: String, default: null },
     lastUsedAt: { type: Date, default: Date.now },
 
     expiresAt: { type: Date, required: true },

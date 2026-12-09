@@ -19,10 +19,13 @@ import { useFocusEffect } from '@react-navigation/native';
 import api from '@instachat/shared/src/services/api';
 import { ROUTES } from '../../navigation/routes.constants';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
+import useMorePosts from '../../hooks/useMorePosts';
 import colors, { gradients } from '../../theme/colors';
 import PostGridTile from '../../components/molecules/PostGridTile';
 import { avatarSource } from '../../utils/avatar';
 import logger from '@instachat/shared/src/utils/logger';
+import HighlightsRow from '../../components/story/HighlightsRow';
+import { tapLight } from '../../utils/haptics';
 
 const { width } = Dimensions.get('window');
 const IMAGE_SIZE = (width - 4) / 3;
@@ -32,6 +35,7 @@ const UserProfileScreen = ({ route, navigation }) => {
   const { user: authUser } = useSelector(state => state.auth);
 
   const [profileUser, setProfileUser] = useState(null);
+  const morePosts = useMorePosts(profileUser);
   const [loading, setLoading] = useState(true);
   const [isFollowing, setIsFollowing] = useState(false);
   const [isRequested, setIsRequested] = useState(false); // private accounts
@@ -81,6 +85,7 @@ const UserProfileScreen = ({ route, navigation }) => {
     if (!profileUser?._id) return;
 
     const wasFollowing = isFollowing;
+    if (!wasFollowing) tapLight();
 
     // Private account I don't follow: send / cancel a follow request.
     if (!wasFollowing && profileUser.isPrivate) {
@@ -212,6 +217,8 @@ const UserProfileScreen = ({ route, navigation }) => {
       {/* ✅ ScrollView with RefreshControl */}
       <ScrollView
         showsVerticalScrollIndicator={false}
+        onScroll={morePosts.onScroll}
+        scrollEventThrottle={200}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -320,6 +327,9 @@ const UserProfileScreen = ({ route, navigation }) => {
           </TouchableOpacity>
         </View>
 
+        {/* HIGHLIGHTS */}
+        {!profileUser.isLocked && <HighlightsRow userId={profileUser._id} isOwn={false} />}
+
         {/* TABS */}
         <View style={styles.tabBar}>
           <TouchableOpacity
@@ -368,11 +378,12 @@ const UserProfileScreen = ({ route, navigation }) => {
             </View>
           ) : profileUser.posts?.length > 0 ? (
             <FlatList
-              data={profileUser.posts}
+              data={morePosts.posts}
               renderItem={renderGridItem}
               keyExtractor={item => item._id}
               numColumns={3}
               scrollEnabled={false}
+              ListFooterComponent={morePosts.footer}
             />
           ) : (
             <View style={styles.emptyState}>

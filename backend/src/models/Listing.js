@@ -34,10 +34,19 @@ const ListingSchema = new mongoose.Schema(
       default: '',
     },
 
+    // First photo (kept for older clients); all photos are in `images`.
     image: {
       type: String,
       default: null,
     },
+
+    images: [
+      {
+        _id: false,
+        key: { type: String, required: true },
+        url: { type: String, required: true },
+      },
+    ],
 
     seller: {
       type: mongoose.Schema.Types.ObjectId,
@@ -56,5 +65,8 @@ const ListingSchema = new mongoose.Schema(
 
 ListingSchema.index({ createdAt: -1 });
 ListingSchema.index({ category: 1 });
+ListingSchema.index({ isSold: 1, createdAt: -1 });
+ListingSchema.index({ isSold: 1, price: 1 });
+ListingSchema.index({ title: 'text', description: 'text' });
 
 module.exports = mongoose.model('Listing', ListingSchema);

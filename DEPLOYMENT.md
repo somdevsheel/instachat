@@ -47,6 +47,7 @@ If `API_URL` ever points at a domain that doesn't resolve (this exact bug happen
    users/<userId>/posts/images/medium/...                     # Lambda output
    users/<userId>/posts/videos/<timestamp>-<hash>.<ext>
    users/<userId>/reels/<timestamp>-<randomId>.<ext>
+   users/<userId>/reels/hls/<timestamp>-<randomId>/...          # MediaConvert output (HLS)
    ```
    Stories currently upload into the same `posts/images|videos` prefixes via `upload.middleware.js` (multer-s3) — that's existing behavior, not something this doc changes.
 4. Note two upload paths coexist in this codebase: **presigned PUT from the client** (posts, reels, media-service) and **server-side multer-s3** (stories, `upload.middleware.js`). Both need the bucket name and IAM credentials below.
@@ -63,10 +64,18 @@ Create an IAM user (or better, an instance role attached to the Lightsail instan
       "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
       "Resource": "arn:aws:s3:::instachat-media-prod/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::instachat-media-prod",
+      "Condition": { "StringLike": { "s3:prefix": "users/*/reels/hls/*" } }
     }
   ]
 }
 ```
+
+The `s3:ListBucket` statement lets the API delete a reel's HLS folder (dozens of segment files) when the reel or its owner's account is deleted. It is limited to those folders.
 
 ---
 
@@ -75,7 +84,8 @@ Create an IAM user (or better, an instance role attached to the Lightsail instan
 1. Create a distribution with the S3 bucket as origin, using **Origin Access Control (OAC)** (not the legacy OAI) — CloudFront console will offer to update the bucket policy for you automatically.
 2. Cache behavior: `GET, HEAD` only, cache based on the query string off (the app appends cache-busting via unique filenames, not query params — see the `CacheControl` headers already set in `media.service.js`: `immutable` for images, 1-day for video).
 3. Attach a custom domain (`cdn.yourdomain.com`) with an ACM certificate issued in **us-east-1** (required for CloudFront regardless of which region your bucket/Lightsail instance is in).
-4. Set `CDN_BASE_URL=https://cdn.yourdomain.com` in the backend `.env` — this is what `reelController.createReel` and friends prepend to S3 keys (`videoUrl = ${CDN_BASE_URL}/${videoKey}`) to build the URLs stored in Mongo and returned to clients.
+4. **CORS for reel streams.** On the web app (outside Safari), reels play through hls.js, which fetches playlists and segments with XHR. That needs CORS headers from the CDN. In the cache behavior, set the response headers policy to the managed **CORS-with-preflight** policy (or a custom one that allows your web origin for `GET`/`HEAD`). Images and MP4s don't need this, and the mobile apps don't either.
+5. Set `CDN_BASE_URL=https://cdn.yourdomain.com` in the backend `.env` — this is what `reelController.createReel` and friends prepend to S3 keys (`videoUrl = ${CDN_BASE_URL}/${videoKey}`) to build the URLs stored in Mongo and returned to clients.
 
 ---
 
@@ -132,11 +142,33 @@ sam deploy                # later deploys
 1. Upload a post image and a post video from the app. Within a few seconds the `thumbnail/`, `medium/` and `thumbnails/` objects should appear next to them.
 2. The `FailedMediaEvents` queue (stack output `FailedMediaEventsQueueUrl`) should stay empty. If messages arrive, the function's log group has the error.
 
+### Reel streaming (HLS)
+
+With `EnableReelStreaming=true` (the default), the stack also transcodes every uploaded reel into an adaptive HLS stream:
+
+1. **ReelTranscoder** (Lambda) starts a MediaConvert job when a reel video lands in `users/U/reels/`. The job outputs widths 1080, 720 and 480 (height follows the video), in 4-second segments.
+2. MediaConvert writes the stream to `users/U/reels/hls/<name>/index.m3u8`, plus the renditions and segments in the same folder.
+3. Its COMPLETE or ERROR event goes through EventBridge (an API destination) to `POST /api/v1/internal/media-events`. That endpoint sets the reel's `hlsUrl`, or records the failure.
+4. Clients play `hlsUrl` when it is present and fall back to `videoUrl` (the original MP4) on error. Older app versions only know `videoUrl` and keep working. Reels from before the stack existed are not transcoded; they keep their MP4.
+
+**Setup:**
+- Generate the shared secret with `openssl rand -hex 32`. Put it in `backend/.env` as `MEDIA_WEBHOOK_SECRET`, and restart the API.
+- Give the same value as `MediaWebhookSecret` to `sam deploy --guided`, and set `ApiBaseUrl` (e.g. `https://api.yourdomain.com`). EventBridge keeps the secret in Secrets Manager and sends it as the `X-Media-Webhook-Key` header.
+- The web app needs the CloudFront CORS policy from section 2, step 4.
+- With no `MEDIA_WEBHOOK_SECRET`, the endpoint returns 404 and reels just stay MP4.
+
+**Cost:** MediaConvert bills per minute of output, for each rendition. Check current MediaConvert pricing for your region before turning this on. Turn it off with `sam deploy --parameter-overrides EnableReelStreaming=false`; reels then play as MP4 again.
+
+**If streams don't appear:** check the `FailedMediaEvents` queue. It collects events the API never accepted, for example when the secret doesn't match or the API was down for more than a day. Also check MediaConvert → Jobs for errors. A failed job is also recorded in the `mediatranscodes` collection (`status: 'failed'`, `error`).
+
 ### Notes
 
-- **The handlers skip their own output.** Their `originalUpload()` key rule (`lambdas/events.js`) must stay in step with `derivedKeys()` in `src/utils/s3Media.js`, which deletes those files with the post. `tests/mediaLambdas.test.js` checks that they agree.
-- **Reels** (`users/U/reels/...`) are not processed. Their thumbnails come from the app.
-- **Long videos:** if video processing regularly nears the 5-minute timeout, raise it (Lambda allows 15 minutes), or move the work to MediaConvert or Fargate (see fix.md item 27).
+- **The handlers skip their own output.** Their key rules (`lambdas/events.js`) must stay in step with `src/utils/s3Media.js`:
+  - `derivedKeys()` gives the image and thumbnail files that are deleted with a post.
+  - `reelHlsPrefix()` gives the folder the API points players at and deletes with the reel.
+  - `tests/mediaLambdas.test.js` checks that both sides agree.
+- **Reel thumbnails** come from the app; this stack doesn't make them.
+- **Long videos:** if video thumbnails regularly near the 5-minute timeout, raise it (Lambda allows 15 minutes).
 
 ---
 
@@ -392,6 +424,189 @@ A few pairs "not in Postgres" are normal (people unfollowed or unblocked
 since the move). A large number means `migrateGraphToPostgres.js` never
 ran. After `--drop`, the five fields can be deleted from `user.model.js`.
 
+### 4.9 Upgrade notes: ranked "For You" feed and Explore
+
+No migration. What changes after deploying:
+
+- **"For You" is ranked.** It draws on posts from the last 7 days: people you follow plus discovery posts from others, mixed 2:1. Posts are ordered by engagement (likes, comments ×2, shares ×3) decayed by age, and no author gets more than 2 of any 10 slots in a row. After the ranked posts it continues with older posts, newest first. The code is in `src/services/ranking.service.js`.
+- **The "Following" tab stays newest-first.** So do app builds that still page with `?page=`.
+- **Discovery leaves out** reposts by people you don't follow, banned accounts, and anyone blocked, muted, or private and not followed.
+- **`GET /api/v1/feed/explore`** returns ranked media posts from people you don't follow. The web Explore page uses it.
+- **`GET /api/v1/reels/explore`** returns ranked reels from people you don't follow. Views count a little toward the score.
+- **`GET /api/v1/feed/tags/:tag`** returns posts with a hashtag, newest first. The web app has `/tags/:tag` pages, hashtags in captions link there, and trending tags show on Explore.
+- **Hashtag index:** posts now have `{ hashtags: 1, createdAt: -1, _id: -1 }`, which Mongoose builds on startup. Once it exists, drop the old ones in `mongosh`. Ignore "index not found" for any that never existed:
+  ```js
+  db.posts.getIndexes().map((i) => i.name)   // check that hashtags_1_createdAt_-1__id_-1 is listed
+  db.posts.dropIndex('hashtags_1')
+  ```
+- **Redis** holds each scroll session's ranking for 30 minutes (keys `rank:*`), so pages don't repeat or skip while scores change. If Redis is down, the feed still works; the order may shift slightly between pages.
+
+### 4.10 Upgrade notes: group chats
+
+No migration. Existing chats and messages keep working as they are.
+
+- **New endpoints** (all under `/api/v1/chats`): `POST /groups` creates a group, `GET /:chatId/details` returns a chat with its members, `PATCH /:chatId/group` renames it, `POST /:chatId/members` and `DELETE /:chatId/members/:userId` add and remove people (removing yourself means leaving), and `PUT /:chatId/admins/:userId` makes someone an admin or removes them as one. The code is in `src/controllers/groupChat.controller.js`.
+- **Rules:**
+  - A new group needs at least 2 other people, and a group can have at most 32 members.
+  - You can only add people you follow or who follow you, and only if neither of you has blocked the other.
+  - Only admins can rename the group or change who is in it.
+  - When the last admin leaves, the longest-standing remaining member becomes admin. When the last member leaves, the group and its messages are deleted.
+- **What members see:**
+  - People added later only see messages from the time they joined.
+  - Changes to the group show up in the chat as system messages ("ann added bob").
+  - Members get a `group_updated` socket event when the group changes. Someone removed from a group gets `removed_from_group`, and their unread messages from that group are cleared.
+- **Messages:**
+  - Group messages store `recipients` (everyone else in the group) instead of `receiver`. Unread counts now cover both kinds of message.
+  - Mongoose builds the new `{ recipients: 1, createdAt: -1 }` index on startup.
+- **Push notifications** for group messages are titled with the group's name and include `isGroup` in their data.
+
+### 4.11 Upgrade notes: story archive, highlights, mentions and replies
+
+**One manual step:** stories used to be deleted automatically 24 hours after posting, by a TTL index on `expiresAt`. They now move to their owner's archive instead, so that index has to go. Mongoose won't drop it for you. Run this in `mongosh` right after deploying:
+
+```js
+db.stories.getIndexes().map((i) => i.name)   // look for expiresAt_1
+db.stories.dropIndex('expiresAt_1')
+```
+
+Until then, MongoDB keeps deleting expired stories, so they never reach the archive. The story tray already filters on `expiresAt`, so it stays correct either way.
+
+What changes:
+- **Archive:** `GET /api/v1/stories/archive` lists your own stories, expired ones included. Only you can see it.
+- **Highlights:** `GET /stories/highlights/user/:userId`, `GET/PATCH/DELETE /stories/highlights/:id` and `POST /stories/highlights`.
+  - They follow the profile's privacy: if you can't see the account's posts, you can't see its highlights.
+  - Deleting a story removes it from any highlights, and a highlight left empty is deleted.
+- **Mentions:** `POST /stories` accepts `mentions` (usernames or ids, up to 10). The people mentioned get a `story_mention` notification and can open the story while it's active.
+- **Replies:** `POST /stories/:id/reply { text }` sends the reply to the story's owner as a direct message. Replies only work while the story is active.
+- **Storage:** expired story media now stays in S3 until the owner deletes the story or their account. Add an S3 lifecycle rule if you want to cap this.
+
+### 4.12 Upgrade notes: `encryptionMode` removed
+
+Chats and messages no longer have an `encryptionMode` field. It was always `'plain'`, and end-to-end encryption was never built. The old values are ignored, so nothing breaks if you leave them. To tidy up, run this in `mongosh`:
+
+```js
+db.chats.updateMany({}, { $unset: { encryptionMode: '' } })
+db.messages.updateMany({}, { $unset: { encryptionMode: '' } })
+db.chats.dropIndex('encryptionMode_1')   // ignore "index not found"
+```
+
+### 4.13 Upgrade notes: delivery receipts, notification settings, shareable links
+
+- **Delivery receipts.** Messages get a `deliveredTo` list. Older messages have none, so they show "Sent" until they are read. Nothing to run.
+- **Notification settings** are stored on the user as `notificationPrefs`; anything missing counts as on. A new index `{ recipient, type, post, createdAt }` on `notifications` speeds up grouping. Mongoose builds it at start-up unless `autoIndex` is off; otherwise create it yourself:
+  ```js
+  db.notifications.createIndex({ recipient: 1, type: 1, post: 1, createdAt: -1 })
+  ```
+- **Shareable links.** The web app serves `/p/:postId`, `/reel/:reelId` and `/profile/:username`, so the web host must send unknown paths to `index.html` (the Nginx config in §4.4 already does). The mobile app opens `instachat://p/…`, `instachat://reel/…` and `instachat://profile/…`. It also opens the same `https://` links once app links / universal links are set up. That needs the final Android package and iOS bundle ID (item 11):
+  1. Serve `https://<web host>/.well-known/assetlinks.json` (Android) and `https://<web host>/.well-known/apple-app-site-association` (iOS), both from the web host.
+  2. In `app.json`, add `android.intentFilters` (scheme `https`, your web host, `autoVerify: true`) and `ios.associatedDomains: ["applinks:<web host>"]`.
+  3. Set `EXPO_PUBLIC_WEB_URL` to that host. It is also the base of every link the app shares.
+
+### 4.14 Upgrade notes: groups, events, marketplace
+
+- **New collection.** `groupposts` holds posts inside community groups.
+- **Group admins.** Groups gain an `admins` list. Older groups have none, but their creator can still edit them. To make each creator an admin explicitly:
+  ```js
+  db.groups.find({ admins: { $exists: false } }).forEach((g) =>
+    db.groups.updateOne({ _id: g._id }, { $set: { admins: [g.creator] } }))
+  ```
+- **Listings** gain `images` (up to 6 photos). `image` still holds the first photo, and listings that only have `image` still show it.
+- **New indexes.** Mongoose builds them unless `autoIndex` is off:
+  - `listings`: `{ isSold, createdAt }`, `{ isSold, price }`, and a text index on `title` and `description`.
+  - `events`: `{ reminderSentAt, date }`.
+  - `groups`: `{ members }`.
+  - `groupposts`: `{ group, createdAt, _id }`.
+- **Event reminders.** Each API process checks every 5 minutes for events starting within the next hour and notifies attendees once. Each event is claimed atomically, so running several processes is safe. To run the job on only one worker, set `EVENT_REMINDERS=off` on the others.
+
+### 4.15 Upgrade notes: content moderation
+
+- **Comment word filter.** It is on by default. New comments and replies on posts and reels are stored with abusive words masked (`idiot` → `i****`). The filter uses a built-in list plus anything in `MODERATION_BLOCKED_WORDS` (comma-separated). It catches simple character swaps (`@`→a, `0`→o, `1`→i) and suffixes, but not words inside other words. Set `MODERATION_WORD_FILTER=off` to disable it. Existing comments are not rewritten.
+- **Strikes.** These actions on a pending report add one strike to the reported account: *remove content*, *warn* or *suspend*. An automatic takedown (below) also adds one. When an account reaches `MODERATION_STRIKE_LIMIT` strikes (default 3; `0` turns this off), it is banned automatically. Admin accounts are never auto-banned. Strikes are stored on `users.moderationStrikes`, and `strikeHistory` keeps the last 50 reasons.
+- **Device blocks.** The web and mobile apps send a random per-install id in the `X-Device-Id` header, so make sure any proxy in front of the API forwards it. When an account is banned (by an admin, a report action or strikes), every device id it signed in from is added to the new `blockeddevices` collection. Login and sign-up from those devices then return `403` with code `DEVICE_BLOCKED`, whatever the account. Unbanning the account removes its blocks. The id is not tied to the hardware: reinstalling the app or clearing site data creates a new one. This is a deterrent, not a guarantee.
+- **Upload scanning (opt-in).** Set `MODERATION_SCAN=rekognition` to check every new post and story *image* with Amazon Rekognition `DetectModerationLabels` once it has been created. The upload itself is never slowed down or failed. A finding at or above `MODERATION_MIN_CONFIDENCE` (default 80) becomes an automatic report in the admin queue (`source: auto`; filter with `GET /admin/reports?source=auto`).
+  - **Takedown.** If `MODERATION_AUTO_REMOVE_CONFIDENCE` is set (for example 95), content at or above it is also deleted at once and counts as a strike.
+  - **Mild findings** (swimwear, suggestive, alcohol, tobacco, gambling) are ignored unless `MODERATION_REPORT_MILD=on`, and are never taken down automatically.
+  - **IAM.** The API's role needs `rekognition:DetectModerationLabels`, and Rekognition must be able to read the media bucket (the same role's `s3:GetObject` on `AWS_BUCKET_NAME`). Rekognition must be available in `AWS_REGION`, or set `MODERATION_REGION`. The bucket and Rekognition must be in the same region.
+  - **Cost.** Rekognition charges per image. Check the current price before enabling this.
+  - **Not covered.** Videos (reels and video posts) are not scanned. Rekognition video moderation is asynchronous (`StartContentModeration` plus an SNS callback); until that is added, videos rely on user reports.
+
+### 4.16 Upgrade notes: product analytics and creator insights
+
+- **New collection.** `analyticsevents` stores events on your own MongoDB; nothing goes to a third-party tracker.
+  - **Server-side events:** `signup`, `login`, `post_created`, `reel_created`, `story_created`, `comment_created`, `follow`, `unfollow`, `message_sent`, `profile_view`, `reel_view`.
+  - **App events:** `app_open` and `screen_view` (route names only, never ids), plus `link_copied` / `share`. The apps send these in batches to `POST /api/v1/analytics/events`, and the server drops any event name it doesn't know.
+  - **Retention:** events expire after `ANALYTICS_RETENTION_DAYS` (default 180) through a TTL index. To change the value later, update the index with `collMod`, since Mongoose won't alter an existing TTL.
+  - **Turning it off:** set `ANALYTICS=off` to stop recording.
+  - **Privacy:** account deletion removes the person's events and the events about them, and the data download includes their own events.
+- **Creator insights.** `GET /api/v1/users/me/insights?days=7|30|90` returns the account's profile visits, reel views, likes, comments and new followers per day, compared with the previous period, plus its top content. It appears in the web app at `/insights` (*Insights* on your profile) and in the mobile app (*Insights* under Story archive).
+  - New followers count people who still follow; unfollows come from events.
+  - Profile and reel views only start counting from this release.
+- **Product overview for admins.** `GET /api/v1/admin/analytics?days=7|30|90` returns:
+  - DAU, WAU, MAU and stickiness
+  - daily active users, signups, posts and reels
+  - event counts, users per platform, and top screens
+- **Privacy policy.** It now covers usage events, the device identifier (§4.15) and automated image scanning. The policy version moved to `2026-12-09` (web `legalConfig.js` and backend `TERMS_VERSION`). Review the wording with whoever owns your legal text before launch.
+
+### 4.17 Upgrade notes: admin panel queue, bulk actions, charts
+
+- **Report queue.** Reports gain `assignedTo` and `assignedAt`, plus an index `{ assignedTo, status, createdAt }`.
+  - The Reports page opens on *Open* (pending and reviewing) and filters by assignee (*mine*, *unassigned*, a given admin) and by source (user reports or automatic scans).
+  - Assigning a report (`PUT /admin/reports/:id/assign`, body `{ assignee: 'me' | <adminId> | null }`) marks it *reviewing*. Unassigning puts it back to *pending*. Each assignment is written to the action log as `report.assign`.
+  - The API accepts `status=open` and `assignee=me|unassigned|<id>`.
+- **Bulk actions.** `POST /admin/bulk` takes `{ type, action, ids (≤100), reason | adminNotes, days }`:
+  - reports: dismiss, warn, remove content, assign to me, unassign
+  - posts, reels, stories and comments: delete
+  - users: ban, unban, suspend
+
+  Every item goes through the same handler as its single-item endpoint, so role guards, cleanup, strikes and audit entries are identical, and each item is logged separately. Account deletion is not offered in bulk. The panel adds checkboxes and a bulk bar to Reports, Posts, Reels, Stories, Comments and Users.
+- **Dashboard.** Charts for 7, 30 or 90 days (from `GET /admin/analytics`):
+  - DAU, WAU, MAU and stickiness
+  - active users, signups, posts and reels
+  - reports filed vs reviewed
+  - users per platform, top screens and events
+
+  The user page shows the account's strike count next to its moderation history.
+
+### 4.18 Upgrade notes: resized images, web accessibility and styles
+
+- **Resized images.** Set `IMAGE_VARIANTS=on` once the imageProcessor Lambda (section 3) is deployed. New posts then store:
+  - `media.variants.thumbnail`: 150px webp (for a video, its poster frame)
+  - `media.variants.medium`: 1080px webp
+
+  The web app serves these through `srcset`/`sizes` with lazy loading. Grid tiles show a video's poster instead of loading the file. Mobile uses `medium` in the feed. Both fall back to the original while a copy is still being written, or if it is missing. Posts created before the switch keep `original` only and are unaffected. Leave the variable unset without the Lambda.
+- **Web accessibility.**
+  - Every dialog uses `components/Modal.jsx` (or its `useDialog` hook): `role="dialog"`, `aria-modal`, a labelled title, Escape to close, Tab kept inside, and focus returned on close.
+  - Form labels are tied to their inputs. Clickable cards are keyboard-operable (`utils/a11y.js`).
+  - There is a *Skip to content* link and a visible `:focus-visible` ring.
+- **Web styles.** `src/index.css` is now a list of `@import`s from `src/styles/*.css`, one file per area. Keep the import order. Only three breakpoints are used: 600px, 767/768px and 1100px. The 900px rules (profile two-column layout, reel nav buttons) now switch at 1100px.
+
+### 4.19 Upgrade notes: community filters, mobile navigation, offline handling
+
+- **Groups and events lists.**
+  - `GET /groups?sort=popular` orders by member count.
+  - `GET /events` takes `range=week|month` (upcoming only) and `location=<text>`.
+  - The web pages show cover-image cards, sort/filter controls, skeletons and empty states with a next step.
+  - No index or data changes.
+- **Mobile tabs.**
+  - The tabs are now Home, Reels, Create, Inbox and Profile.
+  - Search opens from the Home header (`ROUTES.SEARCH` is a stack screen now).
+  - Notifications are a header bell with a live unread badge on Home and Profile.
+- **Theme tokens.** Colours live in `frontend/shared/src/theme/tokens.js`.
+  - Web: `npm run theme` in `frontend/web` regenerates `src/styles/tokens.css`. A test fails if you forget.
+  - Mobile: `src/theme/colors.js` reads the `nebula` palette.
+  - The mobile sign-in screens are dark now, like the rest of the app.
+- **Mobile polish.**
+  - Liking gives haptic feedback.
+  - Double-tapping a photo shows a heart.
+  - Post likes, reel likes and follows update at once and roll back if the request fails.
+  - Every list screen has pull-to-refresh.
+- **Offline.**
+  - Both apps show a "No connection" strip.
+  - Likes, saves and follows made while offline are held and sent on reconnect. They are dropped after 10 minutes.
+  - Other requests fail at once with `code: 'OFFLINE'`.
+  - A read that hits a network blip is retried once.
+- **New native modules (mobile): `expo-haptics` and `@react-native-community/netinfo`.** Ship this release as a new store build (EAS build), not as an over-the-air update. Older binaries don't contain these modules.
+
 ### Make the first admin
 
 ```bash
@@ -478,6 +693,7 @@ The web app serves public pages at `/terms` and `/privacy`, linked from sign-up 
 - [ ] `ALLOWED_ORIGINS` lists exactly your web + admin origins (CORS fails closed in production without it)
 - [ ] `NODE_ENV=production` set (JSON logs, debug logs off, Redis-backed limits/sockets, internal error details hidden)
 - [ ] `SENTRY_DSN` set and a test error shows up in Sentry
+- [ ] If reel streaming is on: `MEDIA_WEBHOOK_SECRET` matches the stack's `MediaWebhookSecret`, a new reel gets an `hlsUrl` within a minute or two, and `FailedMediaEvents` is empty
 - [ ] Backups scheduled AND one restore drill done (section 7)
 - [ ] Load test run against staging (section 8)
 - [ ] SSH access via key only, password auth disabled on the Lightsail instance
@@ -487,6 +703,39 @@ The web app serves public pages at `/terms` and `/privacy`, linked from sign-up 
 **Health checks.** Point an uptime monitor (UptimeRobot, Better Stack, CloudWatch Synthetics) at `https://api.yourdomain.com/api/v1/health/ready`. It returns 503 if MongoDB or PostgreSQL is unreachable. `/api/v1/health` is a plain liveness check.
 
 **Logs.** In production every line is JSON with `requestId`, `method`, `path`, `status`, `durationMs`, `userId`. Every response carries an `X-Request-Id` header, and error responses include `requestId`, so a user's bug report can be matched to its log lines and its Sentry event. Ship PM2's logs to your aggregator (e.g. the CloudWatch agent, or `pm2 install pm2-logrotate` at minimum).
+
+**Metrics, dashboards and alerts.** The API exports Prometheus metrics (`backend/src/utils/metrics.js`):
+- request rate and status per route pattern (`instachat_http_requests_total`)
+- a latency histogram per route (`instachat_http_request_duration_seconds`)
+- slow requests (`instachat_http_slow_requests_total`)
+- open sockets
+- background-job outcomes
+- Node process metrics: event-loop lag, memory, CPU, GC
+
+Requests slower than `SLOW_REQUEST_MS` (default 1000) are also logged at `warn` as `slow request`, with their route and requestId.
+
+1. **Expose the metrics.**
+   - **Single process:** set `METRICS_TOKEN` (a long random string) and scrape `https://api.yourdomain.com/metrics` with `Authorization: Bearer <token>`. Without the token the endpoint returns 404.
+   - **pm2 cluster (`-i N`):** also set `METRICS_PORT=9101`. Process *k* then serves its own metrics on `127.0.0.1:(9101+k)/metrics`, and Prometheus scrapes one target per process. Otherwise each scrape lands on a random process and the counters jump around. Keep these ports closed in the security group.
+2. **Prometheus.** Start from `backend/ops/monitoring/prometheus.yml`: one target per process, with the token in `credentials_file`. Load the alert rules in `backend/ops/monitoring/alerts.yml`:
+   - process down
+   - 5xx rate above 2%
+   - a single route failing
+   - p95 above 1 s overall, or above 2.5 s for one route
+   - event-loop lag
+   - memory
+   - a background job failing repeatedly
+
+   Route the alerts with Alertmanager (or Grafana Alerting) to email, Slack or PagerDuty: `severity: page` for paging, `ticket` for daytime. Grafana Cloud's free tier works too: run Grafana Alloy on the server to scrape and forward, and import the rules there.
+3. **Dashboard.** Import `backend/ops/monitoring/grafana-dashboard.json` into Grafana and pick the Prometheus data source. It shows:
+   - request rate, error rate, p50/p95/p99
+   - the slowest routes and 5xx by route
+   - slow requests, 4xx
+   - event-loop lag, memory, CPU
+   - sockets and jobs
+4. **Sentry performance.** `SENTRY_TRACES_SAMPLE_RATE` (e.g. `0.1`) turns on tracing, so a slow route in the dashboard can be followed to individual traces. In Sentry, add alerts for a spike in new issues and for p95 transaction duration as a second line of defence.
+
+The web and mobile apps do not report client-side errors or performance yet: the shared `logger` has a `setErrorReporter` hook for wiring in a client SDK.
 
 **Backups.** First turn on your providers' own backups: MongoDB Atlas continuous backup, and automated backups / point-in-time recovery on managed PostgreSQL. Then add an off-site copy of both databases with `backend/ops/backup.sh`, which needs `mongodb-database-tools`, `postgresql-client` and the AWS CLI:
 

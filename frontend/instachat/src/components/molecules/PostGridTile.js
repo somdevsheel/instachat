@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
+import PostImage from '../atoms/PostImage';
 
 /**
  * One square in a profile's post grid. Handles every post shape:
@@ -10,14 +11,13 @@ import colors from '../../theme/colors';
  * - repost whose original is hidden from the viewer (lock tile)
  * - text-only post (shows the text)
  */
-const tileImage = (item) => {
+// The media to show: a reel repost's cover, or the (original) post's media.
+const tileMedia = (item) => {
   const original = item.repostOf;
-  if (original) {
-    return item.repostOfModel === 'Reel'
-      ? original.thumbnailUrl || null
-      : original.media?.variants?.thumbnail || original.media?.variants?.original || null;
+  if (original && item.repostOfModel === 'Reel') {
+    return original.thumbnailUrl ? { type: 'image', variants: { original: original.thumbnailUrl } } : null;
   }
-  return item.media?.variants?.thumbnail || item.media?.variants?.original || null;
+  return (original ? original.media : item.media) || null;
 };
 
 const isVideo = (item) =>
@@ -26,7 +26,7 @@ const isVideo = (item) =>
     : item.media?.type === 'video';
 
 const PostGridTile = ({ item, style, onPress }) => {
-  const uri = tileImage(item);
+  const media = tileMedia(item);
   const text = item.repostOf ? item.repostOf.caption : item.caption;
 
   return (
@@ -35,14 +35,19 @@ const PostGridTile = ({ item, style, onPress }) => {
         <View style={styles.placeholder}>
           <Ionicons name="lock-closed-outline" size={22} color={colors.textFaint} />
         </View>
-      ) : uri ? (
-        <Image source={{ uri }} style={styles.image} />
       ) : (
-        <View style={styles.placeholder}>
-          <Text style={styles.text} numberOfLines={4}>
-            {text || ''}
-          </Text>
-        </View>
+        <PostImage
+          media={media}
+          size="grid"
+          style={styles.image}
+          fallbackElement={
+            <View style={styles.placeholder}>
+              <Text style={styles.text} numberOfLines={4}>
+                {text || ''}
+              </Text>
+            </View>
+          }
+        />
       )}
 
       <View style={styles.badges}>

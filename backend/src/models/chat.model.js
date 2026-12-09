@@ -23,25 +23,35 @@ const chatSchema = new mongoose.Schema(
       default: false,
     },
 
-    // 🔐 Encryption mode (PHASE 1 + PHASE 2 READY)
-    encryptionMode: {
-      type: String,
-      enum: ['plain', 'e2ee'],
-      default: 'plain',
-      index: true,
-    },
-
-    // Group name (only for groups)
+    // Group name (only for groups; optional, clients fall back to
+    // the members' names)
     groupName: {
       type: String,
       trim: true,
+      maxlength: [60, 'Group name cannot exceed 60 characters'],
     },
 
-    // Group admins
+    // Group admins: can rename, add/remove members and make admins.
+    // A group always has at least one while it has members.
     admins: [
       {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
+      },
+    ],
+
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+    },
+
+    // Members added after the group was created only see messages from
+    // when they joined (one entry per such member; the latest join).
+    historyFrom: [
+      {
+        _id: false,
+        user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+        at: { type: Date, required: true },
       },
     ],
   },
@@ -53,7 +63,6 @@ const chatSchema = new mongoose.Schema(
 // 🔑 Indexes
 chatSchema.index({ participants: 1 });
 chatSchema.index({ isGroup: 1 });
-chatSchema.index({ encryptionMode: 1 });
 chatSchema.index({ updatedAt: -1 });
 
 module.exports = mongoose.model('Chat', chatSchema);

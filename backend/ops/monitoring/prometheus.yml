@@ -1,0 +1,30 @@
+# Minimal Prometheus config for the InstaChat API (DEPLOYMENT.md §7).
+# With pm2 cluster mode (-i N) set METRICS_PORT=9101 in backend/.env:
+# process 0 serves 127.0.0.1:9101/metrics, process 1 9102, and so on.
+# List one target per process (Prometheus runs on the same host, or
+# reaches it over a private network / SSH tunnel; never expose these
+# ports publicly). A single process can be scraped at
+# https://api.yourdomain.com/metrics instead (METRICS_TOKEN required).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+
+rule_files:
+  - alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["localhost:9093"]
+
+scrape_configs:
+  - job_name: instachat-api
+    metrics_path: /metrics
+    # Must equal METRICS_TOKEN in backend/.env (drop this block if the
+    # per-process ports run without a token).
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/instachat_metrics_token
+    static_configs:
+      # One per pm2 process (here: -i 4).
+      - targets: ["127.0.0.1:9101", "127.0.0.1:9102", "127.0.0.1:9103", "127.0.0.1:9104"]

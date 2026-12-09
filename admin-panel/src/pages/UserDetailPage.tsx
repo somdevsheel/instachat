@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Mail, Calendar, Image, Film, Users, Flag, Ban,
-  ShieldCheck, Globe, Lock, Trash2,
+  ShieldCheck, Globe, Lock, Trash2, AlertTriangle,
 } from 'lucide-react';
 import { usersApi } from '../services/api';
 import { User } from '../types';
@@ -97,6 +97,9 @@ export default function UserDetailPage() {
                 <span className="flex items-center gap-1.5">
                   {user.isPrivate ? <Lock className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
                   {user.isPrivate ? 'Private' : 'Public'}
+                </span>
+                <span className="flex items-center gap-1.5" title="Confirmed violations; MODERATION_STRIKE_LIMIT of them bans automatically">
+                  <AlertTriangle className="w-3.5 h-3.5" /> {user.moderationStrikes || 0} strike{user.moderationStrikes === 1 ? '' : 's'}
                 </span>
               </div>
             </div>

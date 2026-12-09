@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { reelsApi } from '@instachat/shared';
 import Avatar from './Avatar.jsx';
+import CommentActions from './CommentActions.jsx';
 import { timeAgo } from '../utils/timeAgo.js';
 
-export default function ReelCommentsPanel({ reelId, onClose, onCountChange }) {
+export default function ReelCommentsPanel({ reelId, ownerId, onClose, onCountChange }) {
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
@@ -55,7 +56,18 @@ export default function ReelCommentsPanel({ reelId, onClose, onCountChange }) {
             <div>
               <span className="post-username">{c.user?.username}</span>{' '}
               <span className="comment-text">{c.content ?? c.text}</span>
-              <div className="post-time">{timeAgo(c.createdAt)}</div>
+              <div className="comment-meta">
+                <span className="post-time">{timeAgo(c.createdAt)}</span>
+                <CommentActions
+                  comment={c}
+                  ownerId={ownerId}
+                  onDeleted={() => {
+                    const next = comments.filter((x) => x._id !== c._id);
+                    setComments(next);
+                    onCountChange?.(next.length);
+                  }}
+                />
+              </div>
             </div>
           </div>
         ))}

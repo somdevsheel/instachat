@@ -35,6 +35,7 @@ import {
 import OwnStoryFooter from './OwnStoryFooter';
 import OtherStoryFooter from './OtherStoryFooter';
 import { avatarSource } from '../../utils/avatar';
+import { ROUTES } from '../../navigation/routes.constants';
 
 const { width } = Dimensions.get('window');
 const IMAGE_DURATION = 5000;
@@ -340,6 +341,11 @@ const StoryViewer = () => {
           <Text style={styles.username}>
             {currentStory.user?.username}
           </Text>
+          {currentStory.isActive === false && (
+            <Text style={styles.archivedTag}>
+              {new Date(currentStory.createdAt).toLocaleDateString()}
+            </Text>
+          )}
         </View>
 
         <TouchableOpacity
@@ -392,6 +398,21 @@ const StoryViewer = () => {
         </TouchableWithoutFeedback>
       </Animated.View>
 
+      {/* MENTIONS */}
+      {currentStory.mentions?.length > 0 && (
+        <View style={styles.mentionsRow} pointerEvents="box-none">
+          {currentStory.mentions.map(m => (
+            <TouchableOpacity
+              key={m._id}
+              style={styles.mentionChip}
+              onPress={() => navigation.navigate(ROUTES.USER_PROFILE, { userId: m._id, username: m.username })}
+            >
+              <Text style={styles.mentionText}>@{m.username}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
       {/* FOOTER */}
       <View style={styles.footerWrapper}>
         <KeyboardAvoidingView
@@ -412,7 +433,7 @@ const StoryViewer = () => {
                 resumeProgress();
               }}
             />
-          ) : (
+          ) : currentStory.isActive === false ? null : (
             <OtherStoryFooter
               storyId={currentStory._id}
               receiverId={currentStory.user._id}
@@ -500,6 +521,23 @@ const styles = StyleSheet.create({
   userRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   avatar: { width: 32, height: 32, borderRadius: 16 },
   username: { color: '#fff', fontWeight: '600' },
+  archivedTag: { color: 'rgba(255,255,255,0.75)', fontSize: 12 },
+  mentionsRow: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 110,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  mentionChip: {
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 14,
+  },
+  mentionText: { color: '#fff', fontSize: 13, fontWeight: '600' },
 
   mediaWrapper: { flex: 1 },
   media: { width, aspectRatio: 9 / 16 },

@@ -101,6 +101,9 @@ export default function AppLayout() {
 
   return (
     <div className="app-layout">
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
       <TopBar onToggleSidebar={() => setSidebarOpen((v) => !v)} />
 
       {sidebarOpen && (
@@ -145,7 +148,7 @@ export default function AppLayout() {
         </div>
       </aside>
 
-      <main className={`app-content ${showRightPanel ? 'with-right-panel' : ''}`}>
+      <main id="main-content" tabIndex={-1} className={`app-content ${showRightPanel ? 'with-right-panel' : ''}`}>
         <Outlet />
       </main>
 

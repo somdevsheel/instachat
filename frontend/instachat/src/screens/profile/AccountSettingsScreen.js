@@ -23,6 +23,7 @@ import {
   deleteAccount,
 } from '@instachat/shared/src/api/User.api';
 import logger from '@instachat/shared/src/utils/logger';
+import colors from '../../theme/colors';
 
 /* =========================
    CONSTANTS
@@ -115,7 +116,7 @@ const EditModal = ({
               disabled={loading}
             >
               {loading ? (
-                <ActivityIndicator size="small" color="#0095f6" />
+                <ActivityIndicator size="small" color={colors.accent} />
               ) : (
                 <Text style={styles.modalDone}>Done</Text>
               )}
@@ -135,7 +136,7 @@ const EditModal = ({
               maxLength={maxLength || 100}
               autoFocus
               autoCapitalize="none"
-              selectionColor="#0095f6"
+              selectionColor={colors.accent}
             />
             <View style={styles.modalInputLine} />
           </View>
@@ -175,7 +176,7 @@ const GenderModal = ({ visible, onClose, currentValue, onSave, loading }) => (
           >
             <Text style={styles.genderLabel}>{option.label}</Text>
             {currentValue === option.value && (
-              <Ionicons name="checkmark" size={22} color="#0095f6" />
+              <Ionicons name="checkmark" size={22} color={colors.accent} />
             )}
           </TouchableOpacity>
         ))}
@@ -523,7 +524,7 @@ const AccountSettingsScreen = ({ navigation }) => {
               <Ionicons
                 name="warning-outline"
                 size={48}
-                color="#ED4956"
+                color={colors.danger}
                 style={{ alignSelf: 'center', marginBottom: 16 }}
               />
               <Text style={styles.deleteWarningTitle}>
@@ -546,10 +547,10 @@ const AccountSettingsScreen = ({ navigation }) => {
                 placeholderTextColor="#555"
                 secureTextEntry
                 autoFocus
-                selectionColor="#ED4956"
+                selectionColor={colors.danger}
               />
               <View
-                style={[styles.modalInputLine, { backgroundColor: '#ED4956' }]}
+                style={[styles.modalInputLine, { backgroundColor: colors.danger }]}
               />
 
               <TouchableOpacity
@@ -598,7 +599,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   headerTitle: {
     color: '#fff',
@@ -637,7 +638,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#1a1a1a',
+    borderBottomColor: colors.border,
   },
   rowLeft: {
     flexDirection: 'row',
@@ -661,7 +662,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   dangerText: {
-    color: '#ED4956',
+    color: colors.danger,
   },
 
   /* Modal */
@@ -676,7 +677,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   modalTitle: {
     color: '#fff',
@@ -688,7 +689,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   modalDone: {
-    color: '#0095f6',
+    color: colors.accent,
     fontSize: 16,
     fontWeight: '600',
   },
@@ -718,7 +719,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 16,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#1a1a1a',
+    borderBottomColor: colors.border,
   },
   genderLabel: {
     color: '#fff',
@@ -744,7 +745,7 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   deleteBtn: {
-    backgroundColor: '#ED4956',
+    backgroundColor: colors.danger,
     paddingVertical: 14,
     borderRadius: 8,
     alignItems: 'center',

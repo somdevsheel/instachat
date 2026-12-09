@@ -4,6 +4,7 @@ import { useDispatch } from 'react-redux';
 import { postsApi, reelsApi, storyApi, addStory, fetchFeed } from '@instachat/shared';
 import { uploadMediaFile } from '../utils/uploadMedia.js';
 import { getVideoDuration } from '../utils/getVideoDuration.js';
+import { clickable } from '../utils/a11y.js';
 
 const MODES = ['post', 'reel', 'story'];
 
@@ -17,6 +18,8 @@ export default function CreatePostPage() {
   const [file, setFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [caption, setCaption] = useState('');
+  // Story mentions: "@ann, bob" -> ['ann', 'bob'].
+  const [mentionsText, setMentionsText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -53,7 +56,11 @@ export default function CreatePostPage() {
 
   const handleShareStory = async () => {
     const { key, mediaType } = await uploadMediaFile(file);
-    const res = await storyApi.createStoryRecord({ key, mediaType });
+    const mentions = mentionsText
+      .split(/[\s,]+/)
+      .map((m) => m.replace(/^@/, '').trim())
+      .filter(Boolean);
+    const res = await storyApi.createStoryRecord({ key, mediaType, mentions });
     if (res?.data) dispatch(addStory(res.data));
     navigate('/', { replace: true });
   };
@@ -137,7 +144,10 @@ export default function CreatePostPage() {
 
       <div className="create-card">
         {!previewUrl ? (
-          <div className="create-dropzone" onClick={() => fileInputRef.current?.click()}>
+          <div
+            className="create-dropzone"
+            {...clickable(() => fileInputRef.current?.click(), mode === 'reel' ? 'Select a video' : 'Select a photo or video')}
+          >
             <p>{mode === 'reel' ? 'Click to select a video' : 'Click to select a photo or video'}</p>
           </div>
         ) : (
@@ -163,6 +173,21 @@ export default function CreatePostPage() {
           onChange={handleFileChange}
           hidden
         />
+
+        {mode === 'story' && (
+          <>
+            <label className="form-label" htmlFor="story-mentions">
+              Mention people (optional)
+            </label>
+            <input
+              id="story-mentions"
+              className="form-input"
+              placeholder="@username, @another"
+              value={mentionsText}
+              onChange={(e) => setMentionsText(e.target.value)}
+            />
+          </>
+        )}
 
         {mode !== 'story' && (
           <textarea

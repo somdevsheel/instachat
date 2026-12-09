@@ -1,17 +1,19 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchFeed, fetchMoreFeed } from '@instachat/shared';
 import PostCard from '../components/PostCard.jsx';
 import StoriesBar from '../components/StoriesBar.jsx';
 import PostComposer from '../components/PostComposer.jsx';
 import ReelsCarousel from '../components/ReelsCarousel.jsx';
+import { FeedSkeleton } from '../components/Skeleton.jsx';
+import EmptyState from '../components/EmptyState.jsx';
+import useInfiniteScroll from '../hooks/useInfiniteScroll.js';
 
 export default function HomePage() {
   const dispatch = useDispatch();
   const { posts, loading, loadingMore, hasMore, error, loadMoreError } = useSelector(
     (state) => state.feed
   );
-  const sentinelRef = useRef(null);
 
   useEffect(() => {
     dispatch(fetchFeed());
@@ -19,18 +21,9 @@ export default function HomePage() {
 
   // Load the next page when the bottom of the list comes into view.
   // fetchMoreFeed no-ops while a request is in flight or at the end.
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || !hasMore) return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) dispatch(fetchMoreFeed());
-      },
-      { rootMargin: '600px 0px' }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [dispatch, hasMore, posts.length]);
+  const sentinelRef = useInfiniteScroll(() => dispatch(fetchMoreFeed()), {
+    enabled: hasMore && !loadingMore && !loadMoreError && posts.length > 0,
+  });
 
   return (
     <div className="feed">
@@ -38,12 +31,16 @@ export default function HomePage() {
       <PostComposer />
       <ReelsCarousel />
 
-      {loading && posts.length === 0 && (
-        <div className="centered-message">Loading feed…</div>
+      {loading && posts.length === 0 && <FeedSkeleton count={2} />}
+      {error && posts.length === 0 && (
+        <EmptyState tone="error" title="Couldn't load your feed" body={error} onRetry={() => dispatch(fetchFeed())} />
       )}
-      {error && <div className="centered-message">{error}</div>}
       {!loading && !error && posts.length === 0 && (
-        <div className="centered-message">No posts yet.</div>
+        <EmptyState
+          title="No posts yet"
+          body="Follow people to see their photos and videos here, or share your first post."
+          action={{ to: '/explore', label: 'Find people to follow' }}
+        />
       )}
 
       {posts.map((post) => (
@@ -52,7 +49,7 @@ export default function HomePage() {
 
       <div ref={sentinelRef} aria-hidden="true" />
 
-      {loadingMore && <div className="centered-message">Loading more…</div>}
+      {loadingMore && <FeedSkeleton count={1} />}
       {loadMoreError && (
         <div className="centered-message">
           {loadMoreError}{' '}

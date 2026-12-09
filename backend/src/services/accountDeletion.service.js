@@ -1,6 +1,13 @@
 const mongoose = require('mongoose');
 const graph = require('./graph.service');
-const { urlToKey, derivedKeys, collectMediaKeys, deleteS3Keys } = require('../utils/s3Media');
+const {
+  urlToKey,
+  derivedKeys,
+  collectMediaKeys,
+  deleteS3Keys,
+  deleteS3Prefixes,
+  reelHlsPrefix,
+} = require('../utils/s3Media');
 const logger = require('../utils/logger');
 
 const User = require('../models/user.model');
@@ -16,9 +23,12 @@ const Note = require('../models/Note');
 const Listing = require('../models/Listing');
 const Group = require('../models/Group');
 const Event = require('../models/Event');
+const GroupPost = require('../models/GroupPost');
 const Otp = require('../models/Otp.model');
 const Session = require('../models/session.model');
+const MediaTranscode = require('../models/mediaTranscode.model');
 const engagement = require('./engagement.service');
+const { ensureAdmin } = require('./groupChat.service');
 
 /**
  * ======================================================
@@ -45,16 +55,24 @@ const deleteAccountData = async (userId) => {
   if (!user) return null;
 
   /* ---------- gather what is being deleted ---------- */
-  const [posts, reels, stories, listings, sentAttachments, chats] = await Promise.all([
+  const [posts, reels, stories, listings, sentAttachments, chats, ownGroups, ownEvents, groupPosts] = await Promise.all([
     Post.find({ user: uid }).select('_id media').lean(),
     Reel.find({ user: uid }).select('_id videoKey thumbnailUrl').lean(),
     Story.find({ user: uid }).select('_id media').lean(),
-    Listing.find({ seller: uid }).select('image').lean(),
+    Listing.find({ seller: uid }).select('image images').lean(),
     Message.find({ sender: uid, 'attachment.originalKey': { $exists: true } })
       .select('attachment')
       .lean(),
     Chat.find({ participants: uid }).select('_id isGroup').lean(),
+    Group.find({ creator: uid }).select('_id coverKey').lean(),
+    Event.find({ host: uid }).select('coverKey').lean(),
+    GroupPost.find({ author: uid }).select('image').lean(),
   ]);
+  const ownGroupIds = ownGroups.map((g) => g._id);
+  // Posts by anyone in the groups they created go with those groups.
+  const postsInOwnGroups = ownGroupIds.length
+    ? await GroupPost.find({ group: { $in: ownGroupIds }, author: { $ne: uid } }).select('image').lean()
+    : [];
 
   const postIds = posts.map((p) => p._id);
   const reelIds = reels.map((r) => r._id);
@@ -68,7 +86,14 @@ const deleteAccountData = async (userId) => {
     ...posts.flatMap((p) => collectMediaKeys(p.media)),
     ...reels.flatMap((r) => [r.videoKey, urlToKey(r.thumbnailUrl)]),
     ...stories.flatMap((s) => collectMediaKeys(s.media)),
-    ...listings.flatMap((l) => [urlToKey(l.image), ...derivedKeys(urlToKey(l.image))]),
+    ...listings.flatMap((l) => [
+      urlToKey(l.image),
+      ...derivedKeys(urlToKey(l.image)),
+      ...(l.images || []).map((p) => p.key),
+    ]),
+    ...ownGroups.map((g) => g.coverKey),
+    ...ownEvents.map((e) => e.coverKey),
+    ...[...groupPosts, ...postsInOwnGroups].map((p) => p.image?.key),
     ...sentAttachments.flatMap((m) => collectMediaKeys(m.attachment)),
     urlToKey(user.profilePicture),
     ...derivedKeys(urlToKey(user.profilePicture)),
@@ -101,15 +126,19 @@ const deleteAccountData = async (userId) => {
     Post.deleteMany({ user: uid }),
     Reel.deleteMany({ user: uid }),
     Story.deleteMany({ user: uid }),
+    require('../models/highlight.model').deleteMany({ user: uid }),
+    Story.updateMany({ mentions: uid }, { $pull: { mentions: uid } }),
     Comment.deleteMany({
       $or: [{ user: uid }, { post: { $in: postIds } }, { reel: { $in: reelIds } }],
     }),
     Post.deleteMany({ repostOf: { $in: [...postIds, ...reelIds] } }),
     Note.deleteMany({ user: uid }),
+    require('./analytics.service').deleteUserEvents(uid),
     // Refresh-token sessions (device + IP records).
     Session.deleteMany({ user: uid }),
     Listing.deleteMany({ seller: uid }),
     Group.deleteMany({ creator: uid }),
+    GroupPost.deleteMany({ $or: [{ author: uid }, { group: { $in: ownGroupIds } }] }),
     Event.deleteMany({ host: uid }),
     Notification.deleteMany({ $or: [{ recipient: uid }, { sender: uid }] }),
     Report.deleteMany({ $or: [{ reporter: uid }, { targetUser: uid }] }),
@@ -120,7 +149,7 @@ const deleteAccountData = async (userId) => {
     Chat.deleteMany({ _id: { $in: directChatIds } }),
     Chat.updateMany(
       { _id: { $in: groupChatIds } },
-      { $pull: { participants: uid, admins: uid } }
+      { $pull: { participants: uid, admins: uid, historyFrom: { user: uid } } }
     ),
     Message.updateMany(
       { $or: [{ 'readBy.user': uid }, { deletedFor: uid }] },
@@ -138,8 +167,14 @@ const deleteAccountData = async (userId) => {
       { $or: [{ seenBy: uid }, { 'reactions.user': uid }] },
       { $pull: { seenBy: uid, reactions: { user: uid } } }
     ),
-    Group.updateMany({ members: uid }, { $pull: { members: uid } }),
-    Event.updateMany({ attendees: uid }, { $pull: { attendees: uid } }),
+    Group.updateMany(
+      { $or: [{ members: uid }, { admins: uid }] },
+      { $pull: { members: uid, admins: uid } }
+    ),
+    Event.updateMany(
+      { $or: [{ attendees: uid }, { invited: uid }] },
+      { $pull: { attendees: uid, invited: uid } }
+    ),
     User.updateMany(
       { 'repostedReels.reel': { $in: reelIds } },
       { $pull: { repostedReels: { reel: { $in: reelIds } } } }
@@ -160,9 +195,18 @@ const deleteAccountData = async (userId) => {
     })
   );
 
+  // Groups they were the only admin of get a new one (empty groups go).
+  for (const chatId of groupChatIds) await ensureAdmin(chatId);
+
   await User.deleteOne({ _id: uid });
 
-  const mediaDeleted = await deleteS3Keys(s3Keys);
+  const reelKeys = reels.map((r) => r.videoKey).filter(Boolean);
+  const [mediaDeleted, streamFilesDeleted] = await Promise.all([
+    deleteS3Keys(s3Keys),
+    // Each reel's HLS folder (index + renditions + segments).
+    deleteS3Prefixes(reelKeys.map(reelHlsPrefix)),
+    MediaTranscode.deleteMany({ videoKey: { $in: reelKeys } }),
+  ]);
   logger.info('Account deleted', {
     userId: String(uid),
     posts: postIds.length,
@@ -170,9 +214,10 @@ const deleteAccountData = async (userId) => {
     stories: storyIds.length,
     chats: directChatIds.length,
     mediaDeleted,
+    streamFilesDeleted,
   });
 
-  return { userId: String(uid), mediaDeleted };
+  return { userId: String(uid), mediaDeleted: mediaDeleted + streamFilesDeleted };
 };
 
 module.exports = { deleteAccountData };

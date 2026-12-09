@@ -10,6 +10,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { ROUTES } from '../../navigation/routes.constants';
+import { mediaSources } from '@instachat/shared/src/utils/mediaSources';
+import colors from '../../theme/colors';
 
 const CARD_WIDTH = Dimensions.get('window').width * 0.6;
 
@@ -46,9 +48,7 @@ export default function SharedContentCard({ type, post, reel, isOwnMessage }) {
      SHARED POST
   ========================= */
   if (type === 'shared_post' && post) {
-    const imageUrl =
-      post.media?.variants?.thumbnail ||
-      post.media?.variants?.original;
+    const imageUrl = mediaSources(post.media, 'grid').src;
     const isVideo = post.media?.type === 'video';
 
     return (
@@ -99,7 +99,7 @@ export default function SharedContentCard({ type, post, reel, isOwnMessage }) {
 
         {/* Label */}
         <View style={styles.labelRow}>
-          <Ionicons name="image-outline" size={12} color="#0095f6" />
+          <Ionicons name="image-outline" size={12} color={colors.accent} />
           <Text style={styles.labelText}>Post</Text>
         </View>
       </TouchableOpacity>
@@ -162,7 +162,7 @@ export default function SharedContentCard({ type, post, reel, isOwnMessage }) {
 
         {/* Label */}
         <View style={styles.labelRow}>
-          <Ionicons name="film-outline" size={12} color="#0095f6" />
+          <Ionicons name="film-outline" size={12} color={colors.accent} />
           <Text style={styles.labelText}>Reel</Text>
         </View>
       </TouchableOpacity>
@@ -220,7 +220,7 @@ const styles = StyleSheet.create({
   reelPlaceholder: {
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#1a1a1a',
+    backgroundColor: colors.surfaceRaised,
   },
   playBadge: {
     position: 'absolute',
@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   labelText: {
-    color: '#0095f6',
+    color: colors.accent,
     fontSize: 11,
     fontWeight: '600',
   },
@@ -289,7 +289,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#1a1a1a',
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
     borderColor: '#333',
   },

@@ -63,6 +63,7 @@ import { useDispatch } from 'react-redux';
 
 import { updatePassword } from '@instachat/shared/src/api/Auth.api';
 import { logout } from '@instachat/shared/src/redux/slices/authSlice';
+import colors from '../../theme/colors';
 
 /* =========================
    PASSWORD INPUT (outside main component to prevent re-mount on state change)
@@ -83,7 +84,7 @@ const PasswordInput = ({
       value={value}
       onChangeText={onChangeText}
       autoCapitalize="none"
-      selectionColor="#0095f6"
+      selectionColor={colors.accent}
     />
     <TouchableOpacity
       onPress={onToggleShow}
@@ -333,7 +334,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#262626',
+    borderBottomColor: colors.border,
   },
   headerTitle: {
     color: '#fff',
@@ -366,10 +367,10 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1a1a1a',
+    backgroundColor: colors.surfaceRaised,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#262626',
+    borderColor: colors.border,
     paddingHorizontal: 14,
   },
   input: {
@@ -388,7 +389,7 @@ const styles = StyleSheet.create({
   strengthBar: {
     flex: 1,
     height: 3,
-    backgroundColor: '#262626',
+    backgroundColor: colors.surfaceRaised,
     borderRadius: 2,
     marginRight: 10,
     overflow: 'hidden',
@@ -404,14 +405,14 @@ const styles = StyleSheet.create({
 
   /* Error */
   errorText: {
-    color: '#ED4956',
+    color: colors.danger,
     fontSize: 12,
     marginTop: 6,
   },
 
   /* Button */
   btn: {
-    backgroundColor: '#0095f6',
+    backgroundColor: colors.accent,
     paddingVertical: 14,
     borderRadius: 10,
     alignItems: 'center',
@@ -432,7 +433,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   forgotText: {
-    color: '#0095f6',
+    color: colors.accent,
     fontSize: 14,
     fontWeight: '600',
   },

@@ -1,6 +1,8 @@
 import axios from 'axios';
 import Storage from '../utils/storage';
+import { getDeviceId } from '../utils/deviceId';
 import { AUTH_MODE, DEFAULT_API_URL } from '../platform';
+import { isOnline, whenOnline, OfflineError } from './connectivity';
 
 // Short-lived access tokens plus a refresh token, which travels as an
 // httpOnly cookie on web ('cookie') and in the request body on mobile
@@ -20,6 +22,20 @@ export const configureApiBaseUrl = (url) => {
 };
 
 api.interceptors.request.use(async (config) => {
+  // Offline handling (services/connectivity.js):
+  //  - `holdWhenOffline: true` (likes, saves, follows): the request waits
+  //    and goes out when the connection is back. Only requests that never
+  //    left the device are held, so a toggle is never sent twice.
+  //  - anything else fails at once with code OFFLINE, so screens can show
+  //    their retry state instead of waiting for a timeout.
+  if (!isOnline()) {
+    if (config.holdWhenOffline) await whenOnline();
+    else throw new OfflineError();
+  }
+  const deviceId = await getDeviceId();
+  if (deviceId && !config.headers['X-Device-Id']) {
+    config.headers['X-Device-Id'] = deviceId;
+  }
   const token = await Storage.getToken();
   if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -88,10 +104,22 @@ export const refreshAccessToken = () => {
   return refreshInFlight;
 };
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isNetworkError = (error) => !!error?.config && !error.response && error.code !== 'ERR_CANCELED';
+
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error?.config || {};
+
+    // A read that hit a network blip (no response at all) is tried once
+    // more; reads are safe to repeat. Writes are not retried here.
+    if (isNetworkError(error) && (config.method || 'get') === 'get' && !config._networkRetried && isOnline()) {
+      config._networkRetried = true;
+      await sleep(1000);
+      return api(config);
+    }
+
     const url = config.url || '';
     const code = error?.response?.data?.code;
 

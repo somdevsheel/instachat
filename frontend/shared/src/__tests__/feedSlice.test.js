@@ -79,4 +79,17 @@ describe('feed slice', () => {
     await store.dispatch(toggleLike('a'));
     expect(store.getState().feed.posts[0]).toMatchObject({ isLiked: true, likesCount: 5 });
   });
+
+  it('flips the like at once and undoes it if the request fails', async () => {
+    getFeed.mockResolvedValueOnce({ success: true, data: [{ _id: 'a', isLiked: false, likesCount: 2 }] });
+    await store.dispatch(fetchFeed());
+    let reject;
+    likePost.mockReturnValueOnce(new Promise((_, r) => { reject = r; }));
+    const pending = store.dispatch(toggleLike('a'));
+    expect(store.getState().feed.posts[0]).toMatchObject({ isLiked: true, likesCount: 3 });
+    reject(new Error('offline'));
+    await pending;
+    expect(store.getState().feed.posts[0]).toMatchObject({ isLiked: false, likesCount: 2 });
+    expect(store.getState().feed.posts[0]._likeBefore).toBeUndefined();
+  });
 });

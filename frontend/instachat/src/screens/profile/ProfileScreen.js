@@ -18,15 +18,20 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ROUTES } from '../../navigation/routes.constants';
 import { loadUser } from '@instachat/shared/src/redux/slices/authSlice';
 import usePullToRefresh from '../../hooks/usePullToRefresh';
+import useMorePosts from '../../hooks/useMorePosts';
 import colors, { gradients } from '../../theme/colors';
 import PostGridTile from '../../components/molecules/PostGridTile';
 import { avatarSource } from '../../utils/avatar';
+import HighlightsRow from '../../components/story/HighlightsRow';
+import { shareLink, profileLink } from '../../utils/shareLinks';
+import NotificationBell from '../../components/molecules/NotificationBell';
 
 const { width } = Dimensions.get('window');
 const IMAGE_SIZE = (width - 4) / 3;
 
 const ProfileScreen = ({ navigation }) => {
   const { user } = useSelector(state => state.auth);
+  const morePosts = useMorePosts(user);
   const dispatch = useDispatch();
   const [activeTab, setActiveTab] = useState('posts');
   const touchStartX = useRef(0);
@@ -100,9 +105,11 @@ const ProfileScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.headerRight}>
+          <NotificationBell style={styles.headerIcon} size={24} />
           <TouchableOpacity
             style={styles.headerIcon}
             onPress={() => navigation.navigate(ROUTES.CREATE_POST)}
+            accessibilityLabel="New post"
           >
             <Ionicons name="add-outline" size={26} color="#fff" />
           </TouchableOpacity>
@@ -110,6 +117,7 @@ const ProfileScreen = ({ navigation }) => {
           <TouchableOpacity
             style={styles.headerIcon}
             onPress={() => navigation.navigate(ROUTES.PROFILE_SETTINGS)}
+            accessibilityLabel="Settings"
           >
             <Ionicons name="menu-outline" size={26} color="#fff" />
           </TouchableOpacity>
@@ -118,6 +126,8 @@ const ProfileScreen = ({ navigation }) => {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
+        onScroll={morePosts.onScroll}
+        scrollEventThrottle={200}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -204,7 +214,10 @@ const ProfileScreen = ({ navigation }) => {
             <Text style={styles.primaryButtonText}>Edit profile</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.primaryButton}>
+          <TouchableOpacity
+            style={styles.primaryButton}
+            onPress={() => user?.username && shareLink(profileLink(user.username)).catch(() => {})}
+          >
             <Text style={styles.primaryButtonText}>Share profile</Text>
           </TouchableOpacity>
 
@@ -212,6 +225,24 @@ const ProfileScreen = ({ navigation }) => {
             <Ionicons name="person-add-outline" size={16} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
+
+        {/* HIGHLIGHTS */}
+        <HighlightsRow userId={user?._id} isOwn />
+        <TouchableOpacity
+          style={styles.archiveLink}
+          onPress={() => navigation.navigate(ROUTES.STORY_ARCHIVE)}
+        >
+          <Ionicons name="time-outline" size={16} color={colors.accentLight} />
+          <Text style={styles.archiveLinkText}>Story archive</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.archiveLink}
+          onPress={() => navigation.navigate(ROUTES.INSIGHTS)}
+          accessibilityRole="button"
+        >
+          <Ionicons name="stats-chart-outline" size={16} color={colors.accentLight} />
+          <Text style={styles.archiveLinkText}>Insights</Text>
+        </TouchableOpacity>
 
         {/* TABS */}
         <View style={styles.tabBar}>
@@ -261,11 +292,12 @@ const ProfileScreen = ({ navigation }) => {
         >
           {user.posts?.length > 0 ? (
             <FlatList
-              data={user.posts}
+              data={morePosts.posts}
               renderItem={renderGridItem}
               keyExtractor={item => item._id}
               numColumns={3}
               scrollEnabled={false}
+              ListFooterComponent={morePosts.footer}
             />
           ) : (
             <View style={styles.emptyState}>
@@ -283,6 +315,14 @@ export default ProfileScreen;
 
 /* ================= STYLES ================= */
 const styles = StyleSheet.create({
+  archiveLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+  },
+  archiveLinkText: { color: colors.accentLight, fontSize: 13 },
   container: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.bg },
   header: { flexDirection: 'row', justifyContent: 'space-between', padding: 16 },

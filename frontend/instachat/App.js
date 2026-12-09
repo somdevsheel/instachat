@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { StatusBar } from 'react-native';
+import { StatusBar, AppState } from 'react-native';
 import { Provider, useSelector } from 'react-redux';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -8,6 +8,7 @@ import store from '@instachat/shared/src/redux/store';
 import { onSessionInvalid } from '@instachat/shared/src/services/api';
 import { logout } from '@instachat/shared/src/redux/slices/authSlice';
 import AppNavigator from './src/navigation/AppNavigator';
+import OfflineBanner from './src/components/OfflineBanner';
 import { initBackgroundUpload } from './src/services/backgroundUpload';
 import { initSocket, disconnectSocket } from '@instachat/shared/src/services/socket';
 import {
@@ -17,6 +18,12 @@ import {
 import { navigate } from './src/navigation/navigationRef';
 import { ROUTES } from './src/navigation/routes.constants';
 import logger from '@instachat/shared/src/utils/logger';
+import { flush as flushAnalytics } from '@instachat/shared/src/services/analytics';
+
+// Send queued analytics when the app goes to the background.
+AppState.addEventListener('change', (state) => {
+  if (state === 'background') flushAnalytics();
+});
 
 // Session revoked elsewhere (logout everywhere, password change, ban):
 // return to the login screen instead of failing every request.
@@ -105,6 +112,7 @@ export default function App() {
         <SocketInitializer />
         <PushNotificationInitializer />
         <AppNavigator />
+        <OfflineBanner />
         <Toast />
       </SafeAreaProvider>
     </Provider>

@@ -182,18 +182,34 @@ const feedSlice = createSlice({
       })
 
       /* ================= LIKE POST ================= */
+      // Optimistic: flip at once, put it back if the request fails.
+      .addCase(toggleLike.pending, (state, action) => {
+        const item = state.posts.find((x) => x._id === action.meta.arg);
+        if (!item) return;
+        item._likeBefore = { isLiked: !!item.isLiked, likesCount: item.likesCount || 0 };
+        item.isLiked = !item.isLiked;
+        item.likesCount = Math.max(0, (item.likesCount || 0) + (item.isLiked ? 1 : -1));
+      })
+
       .addCase(toggleLike.fulfilled, (state, action) => {
         const { postId, liked, likesCount } = action.payload;
 
         const post = state.posts.find(p => p._id === postId);
         if (!post) return;
 
+        delete post._likeBefore;
         post.isLiked = liked;
         post.likesCount = likesCount;
       })
 
       .addCase(toggleLike.rejected, (state, action) => {
         state.error = action.payload;
+        const post = state.posts.find((p) => p._id === action.meta.arg);
+        if (post?._likeBefore) {
+          post.isLiked = post._likeBefore.isLiked;
+          post.likesCount = post._likeBefore.likesCount;
+          delete post._likeBefore;
+        }
       });
   },
 });

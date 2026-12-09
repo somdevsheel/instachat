@@ -13,6 +13,7 @@ const Report = require('../models/report.model');
 const Listing = require('../models/Listing');
 const Group = require('../models/Group');
 const Event = require('../models/Event');
+const GroupPost = require('../models/GroupPost');
 const Note = require('../models/Note');
 const Like = require('../models/like.model');
 const Save = require('../models/save.model');
@@ -39,7 +40,7 @@ const exportUserData = async (userId) => {
   const user = await User.findById(uid)
     .select(
       'name username email phone gender dateOfBirth bio location website profilePicture ' +
-        'isPrivate activityStatusVisible showReadReceipts twoFactorEnabled isVerified ' +
+        'isPrivate activityStatusVisible showReadReceipts notificationPrefs moderationStrikes +strikeHistory twoFactorEnabled isVerified ' +
         'loginActivity repostedReels createdAt updatedAt'
     )
     .lean();
@@ -51,6 +52,7 @@ const exportUserData = async (userId) => {
   const [
     posts, reels, stories, comments, messages, notifications, reports, listings,
     groups, events, notes, followers, following, blocked, muted, closeFriends, requests,
+    groupPosts,
   ] = await Promise.all([
     Post.find({ user: uid }).select('caption location hashtags media repostOf likesCount commentsCount createdAt').lean(),
     Reel.find({ user: uid }).select('caption videoUrl thumbnailUrl likesCount viewsCount commentsCount createdAt').lean(),
@@ -62,7 +64,7 @@ const exportUserData = async (userId) => {
       .lean(),
     Notification.find({ recipient: uid }).select('type message sender post createdAt read').lean(),
     Report.find({ reporter: uid }).select('targetType reason description status createdAt').lean(),
-    Listing.find({ seller: uid }).select('title description price category location image isSold createdAt').lean(),
+    Listing.find({ seller: uid }).select('title description price category location image images.url isSold createdAt').lean(),
     Group.find({ members: uid }).select('name description creator createdAt').lean(),
     Event.find({ attendees: uid }).select('name description date location host').lean(),
     Note.find({ user: uid }).select('text createdAt expiresAt').lean(),
@@ -72,6 +74,7 @@ const exportUserData = async (userId) => {
     graph.getMutedIds(String(uid)).then(usernamesFor),
     graph.getCloseFriendIds(String(uid)).then(usernamesFor),
     graph.getFollowRequestIds(String(uid)).then(usernamesFor),
+    GroupPost.find({ author: uid }).select('group text image.url createdAt').lean(),
   ]);
 
   // Show conversation partners by username rather than raw ids.
@@ -82,9 +85,16 @@ const exportUserData = async (userId) => {
 
   const { loginActivity, repostedReels, ...profile } = user;
 
-  const [saves, likes] = await Promise.all([
+  const [saves, likes, activity] = await Promise.all([
     Save.find({ user: uid }).sort({ createdAt: -1 }).select('kind target createdAt').lean(),
     Like.find({ user: uid }).sort({ createdAt: -1 }).select('kind target createdAt').lean(),
+    // Product analytics events you generated (kept ANALYTICS_RETENTION_DAYS).
+    require('../models/analyticsEvent.model')
+      .find({ user: uid })
+      .sort({ at: -1 })
+      .limit(5000)
+      .select('-_id name platform props at')
+      .lean(),
   ]);
   const entry = ({ target, createdAt }) => ({ id: target, at: createdAt });
   const ofKind = (rows, kind) => rows.filter((r) => r.kind === kind).map(entry);
@@ -134,10 +144,12 @@ const exportUserData = async (userId) => {
     notes,
     listings,
     groups,
+    groupPosts,
     events,
     notifications,
     reportsYouFiled: reports,
     loginActivity: loginActivity || [],
+    activity,
   };
 };
 

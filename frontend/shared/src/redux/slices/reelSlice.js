@@ -269,10 +269,20 @@ const reelSlice = createSlice({
       })
 
       /* ================= LIKE REEL ================= */
+      // Optimistic: flip at once, put it back if the request fails.
+      .addCase(toggleReelLike.pending, (state, action) => {
+        const item = state.reels.find((x) => x._id === action.meta.arg);
+        if (!item) return;
+        item._likeBefore = { isLiked: !!item.isLiked, likesCount: item.likesCount || 0 };
+        item.isLiked = !item.isLiked;
+        item.likesCount = Math.max(0, (item.likesCount || 0) + (item.isLiked ? 1 : -1));
+      })
+
       .addCase(toggleReelLike.fulfilled, (state, action) => {
         const { reelId, liked, likesCount } = action.payload;
         const reel = state.reels.find((r) => r._id === reelId);
         if (reel) {
+          delete reel._likeBefore;
           reel.isLiked = liked;
           reel.likesCount = likesCount;
         }
@@ -280,6 +290,12 @@ const reelSlice = createSlice({
 
       .addCase(toggleReelLike.rejected, (state, action) => {
         state.error = action.payload;
+        const reel = state.reels.find((r) => r._id === action.meta.arg);
+        if (reel?._likeBefore) {
+          reel.isLiked = reel._likeBefore.isLiked;
+          reel.likesCount = reel._likeBefore.likesCount;
+          delete reel._likeBefore;
+        }
       })
 
       /* ================= VIEW TRACKING ================= */

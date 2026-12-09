@@ -12,6 +12,7 @@ export interface User {
   isSuspended?: boolean;
   suspendedUntil?: string;
   banReason?: string;
+  moderationStrikes?: number;
   twoFactorEnabled: boolean;
   followers: string[];
   following: string[];
@@ -88,7 +89,12 @@ export interface Comment {
 
 export interface Report {
   _id: string;
-  reporter: Pick<User, '_id' | 'username' | 'profilePicture'>;
+  // Missing on automatic reports (source 'auto').
+  reporter?: Pick<User, '_id' | 'username' | 'profilePicture'>;
+  source?: 'user' | 'auto';
+  scanLabels?: Array<{ name: string; parent?: string; confidence: number }>;
+  assignedTo?: Pick<User, '_id' | 'username' | 'profilePicture'> | null;
+  assignedAt?: string | null;
   targetType: 'post' | 'reel' | 'story' | 'comment' | 'user';
   targetPost?: Post;
   targetReel?: Reel;
@@ -151,4 +157,29 @@ export interface ApiResponse<T> {
   data: T;
   pagination?: Pagination;
   message?: string;
+}
+
+export interface ProductOverview {
+  days: number;
+  activeUsers: { dau: number; wau: number; mau: number; stickiness: number };
+  series: {
+    days: string[];
+    activeUsers: number[];
+    signups: number[];
+    posts: number[];
+    reels: number[];
+    reports: number[];
+    reportsReviewed: number[];
+  };
+  events: Array<{ name: string; count: number }>;
+  platforms: Array<{ platform: string; users: number }>;
+  topScreens: Array<{ screen: string; views: number }>;
+}
+
+export interface AdminUserLite {
+  _id: string;
+  username: string;
+  name?: string;
+  profilePicture?: string;
+  role: string;
 }

@@ -52,10 +52,20 @@ const StorySchema = new mongoose.Schema(
 ],
 
 
+    // People tagged in the story (notified; may view it while active).
+    mentions: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
+
+    // After this the story leaves the tray and lives on in the owner's
+    // archive (and any highlights). Stories are no longer deleted when
+    // they expire.
     expiresAt: {
       type: Date,
       required: true,
-      index: { expires: 0 },
     },
   },
   { timestamps: true }
@@ -69,7 +79,10 @@ StorySchema.pre('validate', function (next) {
 });
 
 StorySchema.index({ user: 1, createdAt: -1 });
-// (expiresAt already has its TTL index above — a second plain index on
-// the same key conflicts and fails to build.)
+// The tray: a user's stories that haven't expired.
+StorySchema.index({ user: 1, expiresAt: -1 });
+
+/** Still in the tray (not just in the archive). */
+StorySchema.statics.isActive = (story) => !!story && new Date(story.expiresAt) > new Date();
 
 module.exports = mongoose.model('Story', StorySchema);

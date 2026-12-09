@@ -1,0 +1,72 @@
+/* ============================
+   SKELETONS + EMPTY STATES
+============================ */
+.skeleton {
+  display: block;
+  background: linear-gradient(90deg, var(--surface-raised) 25%, var(--border) 50%, var(--surface-raised) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.2s ease-in-out infinite;
+  border-radius: var(--radius-sm);
+}
+@keyframes skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}
+.skeleton-card { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.skeleton-row { display: flex; align-items: center; gap: 10px; }
+.skeleton-stack { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.skeleton-circle { width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0; }
+.skeleton-line { height: 12px; }
+.skeleton-media { width: 100%; aspect-ratio: 1 / 1; border-radius: var(--radius-sm); }
+.skeleton-list { list-style: none; margin: 0; padding: 8px 16px; display: flex; flex-direction: column; gap: 16px; }
+.profile-grid-item.skeleton { aspect-ratio: 1 / 1; cursor: default; border-radius: 0; }
+
+.empty-panel {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  gap: 8px; padding: 40px 20px; color: var(--text-secondary);
+}
+.empty-panel-icon { color: var(--text-faint); }
+.empty-panel-icon svg { width: 40px; height: 40px; }
+.empty-panel-title { margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--text-primary); }
+.empty-panel-body { margin: 0; max-width: 360px; font-size: 0.9rem; }
+.empty-panel-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.empty-panel-actions a.follow-button { text-decoration: none; display: inline-flex; align-items: center; }
+.empty-panel-error .empty-panel-title { color: var(--danger); }
+
+/* A state shown in place of a grid's tiles spans the whole row. */
+.profile-grid > .empty-panel,
+.profile-grid > .profile-grid,
+.profile-grid > .centered-message {
+  grid-column: 1 / -1;
+}
+
+/* "You're offline" strip (components/OfflineBanner.jsx) */
+.offline-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 1100;
+  max-width: calc(100% - 32px);
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--text-primary);
+  color: var(--surface);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: var(--shadow-md);
+}
+
+.offline-banner-back {
+  background: var(--success);
+  color: #fff;
+}
+
+@media (max-width: 767px) {
+  .offline-banner {
+    bottom: 76px; /* above the bottom nav */
+  }
+}

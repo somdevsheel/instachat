@@ -1,3 +1,4 @@
+const metrics = require('../utils/metrics');
 const socketIo = require('socket.io');
 const mongoose = require('mongoose');
 const User = require('../models/user.model');
@@ -18,6 +19,7 @@ const useRedisAdapter =
     (process.env.NODE_ENV === 'production' ? 'redis' : 'memory')) === 'redis';
 const { corsOriginValidator } = require('../config/cors');
 const logger = require('../utils/logger');
+const delivery = require('./delivery.service');
 
 let io;
 
@@ -105,6 +107,7 @@ const initSocket = (server) => {
    */
   io.on('connection', async (socket) => {
     const userId = socket.user._id.toString();
+    metrics.socketConnections.inc();
     logger.debug(`⚡ Socket Connected: ${socket.user.username} (${socket.id})`);
 
     // Personal room
@@ -126,6 +129,8 @@ const initSocket = (server) => {
     };
 
     await setOnline();
+    // Anything sent while they were away is now delivered.
+    delivery.deliverPending(io, userId);
 
     socket.presenceInterval = setInterval(setOnline, 15000);
 
@@ -199,6 +204,7 @@ const initSocket = (server) => {
      * DISCONNECT
      */
     socket.on('disconnect', async () => {
+      metrics.socketConnections.dec();
       logger.debug(`🔌 Socket Disconnected: ${socket.user.username}`);
 
       if (socket.presenceInterval) {

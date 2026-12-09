@@ -1,0 +1,88 @@
+* {
+  box-sizing: border-box;
+}
+
+/* Theme variables (:root, dark, nebula) live in tokens.css, generated from
+   frontend/shared/src/theme/tokens.js. */
+
+/* Nebula extras — decorative touches beyond the shared token system. */
+:root[data-theme='nebula'] .nav-item.active {
+  background: linear-gradient(90deg, var(--accent-soft), transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+:root[data-theme='nebula'] .nav-item.active svg {
+  filter: drop-shadow(0 0 6px rgba(139, 92, 246, 0.6));
+}
+
+:root[data-theme='nebula'] .nav-badge {
+  background: linear-gradient(135deg, var(--accent), var(--accent-pink));
+}
+
+:root[data-theme='nebula'] .topbar-logo-mark,
+:root[data-theme='nebula'] .sidebar-logo-mark {
+  box-shadow: 0 0 20px rgba(139, 92, 246, 0.5);
+}
+
+:root[data-theme='nebula'] .topbar-avatar-button .avatar,
+:root[data-theme='nebula'] .topbar-avatar-button .avatar-fallback {
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.45);
+}
+
+:root[data-theme='nebula'] .avatar-fallback {
+  background: linear-gradient(135deg, #4c1d95, var(--accent));
+}
+
+:root[data-theme='nebula'] .story-ring.unseen,
+:root[data-theme='nebula'] .story-add-badge {
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.35);
+}
+
+:root[data-theme='nebula'] .right-panel-profile-card {
+  background: linear-gradient(160deg, #6d28d9, #3b0764);
+  box-shadow: 0 0 30px rgba(139, 92, 246, 0.15);
+}
+
+:root[data-theme='nebula'] .right-panel-profile-card-bg::before {
+  background-image: none;
+  background: radial-gradient(circle at 30% 0%, rgba(236, 72, 153, 0.4), transparent 60%);
+  opacity: 1;
+}
+
+:root[data-theme='nebula'] .sidebar-mobile-promo {
+  background: linear-gradient(160deg, var(--surface-raised), var(--surface));
+  border: 1px solid var(--border-soft);
+  position: relative;
+  overflow: hidden;
+}
+
+:root[data-theme='nebula'] .sidebar-mobile-promo::before {
+  content: '';
+  position: absolute;
+  top: -30px;
+  right: -30px;
+  width: 100px;
+  height: 100px;
+  background: radial-gradient(circle, rgba(139, 92, 246, 0.35), transparent 70%);
+  pointer-events: none;
+}
+
+:root[data-theme='nebula'] .sidebar-mobile-promo-icon {
+  background: linear-gradient(135deg, var(--accent), var(--accent-pink));
+  border: none;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  background: var(--body-bg);
+  color: var(--text-primary);
+}
+
+a {
+  color: inherit;
+}
+
+button {
+  font-family: inherit;
+}

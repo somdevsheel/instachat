@@ -16,6 +16,8 @@ import { Ionicons } from '@expo/vector-icons';
 import api from '@instachat/shared/src/services/api';
 import { avatarSource } from '../../utils/avatar';
 import logger from '@instachat/shared/src/utils/logger';
+import { shareLink, postLink, reelLink } from '../../utils/shareLinks';
+import colors from '../../theme/colors';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -207,6 +209,20 @@ export default function ShareSheet({
           {/* Title */}
           <Text style={styles.title}>Send to</Text>
 
+          {/* Share outside the app */}
+          {!!contentId && (
+            <TouchableOpacity
+              style={styles.linkRow}
+              onPress={() =>
+                shareLink(contentType === 'reel' ? reelLink(contentId) : postLink(contentId)).catch(() => {})
+              }
+              accessibilityRole="button"
+            >
+              <Ionicons name="link-outline" size={18} color="#fff" />
+              <Text style={styles.linkText}>Share link…</Text>
+            </TouchableOpacity>
+          )}
+
           {/* Search */}
           <View style={styles.searchRow}>
             <Ionicons name="search" size={18} color="#888" />
@@ -231,7 +247,7 @@ export default function ShareSheet({
 
           {/* User List */}
           {loading ? (
-            <ActivityIndicator style={{ marginTop: 40 }} color="#0095f6" />
+            <ActivityIndicator style={{ marginTop: 40 }} color={colors.accent} />
           ) : filtered.length === 0 ? (
             <Text style={styles.emptyText}>
               {search ? 'No users found' : 'No recent chats yet'}
@@ -253,6 +269,18 @@ export default function ShareSheet({
 }
 
 const styles = StyleSheet.create({
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    alignSelf: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+    borderRadius: 16,
+    backgroundColor: colors.surfaceRaised,
+  },
+  linkText: { color: '#fff', fontSize: 14, fontWeight: '600' },
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.6)',
@@ -262,7 +290,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sheet: {
-    backgroundColor: '#1a1a1a',
+    backgroundColor: colors.surfaceRaised,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     maxHeight: SCREEN_HEIGHT * 0.7,
@@ -284,7 +312,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingBottom: 12,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#2e2e2e',
+    borderBottomColor: colors.border,
   },
   searchRow: {
     flexDirection: 'row',
@@ -348,7 +376,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sendBtn: {
-    backgroundColor: '#0095f6',
+    backgroundColor: colors.accent,
     borderRadius: 8,
     paddingHorizontal: 20,
     paddingVertical: 8,
